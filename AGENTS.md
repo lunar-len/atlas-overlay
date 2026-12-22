@@ -1,0 +1,93 @@
+# Atlas Overlay: instructions for AI agents
+
+Foundry VTT module (id `atlas-overlay`, v13 and v14) that draws a MapLibre globe or 2D map over a scene, with markers, paths, pings and PathfinderWiki links. `README.md` describes the features and has the user-facing reference.
+
+In the maintainer's local copy, read `../../../HANDOFF.md` for work in progress and `../ROADMAP.md` for the plan. Talk to the maintainer in Russian. Write code, comments, commits and docs in this repository in English, except `server/README.md`, which is in Russian.
+
+## Commands
+
+| Command | Notes |
+|---|---|
+| `npm test` | Required before every commit. Node 22. Needs no `npm install` |
+| `python tests/preview.py` | Serves a browser preview with a simulated scene. The README lists the source and fixture options |
+| `python build/package.py` | Builds the ZIPs in `dist/` and overwrites those with the same version. `--offline` adds the full local map |
+| `node build/vendor-maplibre.mjs` | Downloads MapLibre 6 into `lib/maplibre-6/`, which is not in git |
+| `node --check <file>` | Syntax check. There is no linter or bundler |
+| `npm ci` | Only for updating vendored libraries. Its `postinstall` rewrites files in `lib/`, so check `git status lib/` afterwards |
+
+Do not run `npm run link`. It is interactive and can delete an existing `modules/atlas-overlay` folder in the Foundry data directory. The maintainer runs it.
+
+## Layout
+
+The browser loads `scripts/` as native ES modules, so relative imports need the `.js` extension and edits need no build.
+
+There are two renderers. MapLibre 5 in `lib/maplibre-gl` is a global script and draws local MVT maps and the bundled overview. MapLibre 6 is an ES module and draws the online MLT map. Without `lib/maplibre-6`, the module downloads it from npm on first online use and verifies its hash.
+
+| Path | Role |
+|---|---|
+| `scripts/module.js` | Entry point: settings, scene controls, `canvasReady` and `canvasTearDown` |
+| `scripts/map.js` | `MapSession`: one map per open scene, with fallback from one source to the next |
+| `scripts/tiles/` | Map sources, split MLT archives, browser cache, MapLibre 6 loader |
+| `scripts/markers-on-globe.js` | `MapMarkers`: owns the markers, dispatches map events, converts coordinates |
+| `scripts/markers/` | One class per kind of object. `marker.js` is the base class, `item.js` the base for tokens and notes |
+| `scripts/dialogs.js` | `SceneDialogs`: one window per key, closed with the scene |
+| `scripts/utils.js` | Escaping, colors, scale fields, context menu, journal access |
+| `lib/` | Vendored or generated code. Do not edit by hand, except `lib/turf/turf-entry.js` |
+| `server/` | Nginx and Caddy proxy examples and a connectivity check, shipped as a separate ZIP |
+| `tests/` | Automated tests with stand-ins for Foundry and MapLibre, plus the browser preview |
+
+## Stored data
+
+Existing scenes must keep working. Ask the maintainer before changing a shape below, and ship a migration with the change.
+
+| Where | Key | Content |
+|---|---|---|
+| Scene flag | `enabled` | Boolean |
+| Scene flag | `custom-markers` | Array of records with `id`, `lng`, `lat` and style fields |
+| Scene flag | `paths` | Array of records with `id`, `points`, `totalDistance` in kilometers and style fields |
+| Token and Note flags | `iconScale`, `labelScale` | Multiplier from 0.01 to 2 |
+| World settings | `mapSource`, `mapProxy`, `mapLocalFile`, `wikiAccess`, `pathStyle` | See `scripts/module.js` |
+| Hidden world setting | `mapTilesUrl` | Map path from 0.2.x. Read-only, supplies the defaults for the new settings |
+
+Scene flags and world settings reach every connected client. Hiding something in the interface does not keep it secret from players.
+
+## Rules that prevent known bugs
+
+- **Writes.** Change `custom-markers` and `paths` only through `Marker.commitRecord()`. It queues writes and re-reads the flag, because Foundry replaces the whole array. Editors save only the fields that changed (`changedFields()`).
+- **Dialogs.** Open them with `mapMarkers.dialogs.open(key, …)` and a stable key such as `marker:<id>`. A direct `new DialogV2` brings back duplicate windows and lost drafts.
+- **Teardown.** Register Foundry hooks with `mapMarkers.addFoundryHook()`. After every `await`, check that `this.mapMarkers` still exists, since the scene may have closed.
+- **Permissions.** Decide whether a note is visible before building its map features, not when it is clicked. Open journals through `openJournal()`.
+- **Untrusted text.** Pass names and labels through `escapeHtml()` and colors through `safeColor()` before inserting them into HTML. Tile data can come from third parties, so wiki links go through `articleUrl()`.
+- **Event order.** The order of `MapMarkers.markers` is the right-click priority. `Path` stays before `Custom`, which treats a click on empty space as "create a marker".
+- **MapLibre.** Keep SDF and raster icons in separate symbol layers. Use `["zoom"]` only as the direct input of a top-level `interpolate` or `step`.
+- **Map sources.** Pass the session's `signal` to every request. A source that fails must leave no second map and no Foundry hooks behind. Take the style, fonts, sprites and tiles from the same map build.
+- **Text.** Put interface strings in `languages/en.json` under `ATLAS.*`.
+
+To add a kind of object, extend `Marker`, export it from `scripts/markers/index.js`, and place it in the `MapMarkers.markers` list with the event order in mind.
+
+## Checking a change
+
+1. Run `npm test` before every commit and before you call the work done. All tests must pass. Add a test for each fixed bug and each new feature. Never delete, skip or weaken a test to make it pass. When new code calls a method the stand-ins lack, extend the stand-in, not the production code.
+2. If the change touches the map, markers or styles, also open the browser preview.
+3. Neither check runs Foundry. For anything visible, give the maintainer a short list to check in v13 and v14, as GM and as a player in a separate session. "Development checks" in the README is the starting point.
+4. Report the commands you ran, how many tests passed and failed, and what remains unchecked.
+
+Check Foundry APIs against the documentation for both versions: <https://foundryvtt.com/api/v13/> and <https://foundryvtt.com/api/v14/>.
+
+## Git and releases
+
+- Work on a branch, never directly on `main`. Commit messages follow `fix(markers): …`, `feat(…)`, `chore(…)`, `ci(…)`, and `wip:` for unfinished work that has to be handed over.
+- Run `git status` first. Uncommitted changes you did not make belong to someone else: do not stash, reset, clean or switch branches over them.
+- Only one agent writes in a working copy. For parallel work use `git worktree`. The full map archive, `lib/maplibre-6` and `node_modules` are not in git and will be missing there, but the tests do not need them.
+- Push, open pull requests, merge, tag and publish only when the maintainer asks.
+
+A version bump touches `module.json`, `package.json`, `package-lock.json`, the version notes in `README.md` and `server/README.md`, and `CHANGELOG.md`.
+
+Publishing a GitHub release runs `.github/workflows/release.yml`. It runs the tests, bundles MapLibre 6, builds the ZIPs with `build/package.py`, and attaches `module.json`, `module.zip` and the server ZIP. Two things are easy to miss:
+
+- `build/package.py` packs a fixed list of files. A new file outside `scripts/`, `styles/` and the fonts folder ships only after you add it there.
+- The workflow does not attach the offline map ZIP. It has to be uploaded by hand.
+
+## Licensing
+
+Add every new bundled library or asset to `NOTICE.md` with its license. Keep the Paizo Community Use notice and the map attribution.
