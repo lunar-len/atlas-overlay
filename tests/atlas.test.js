@@ -554,7 +554,7 @@ for (const [Type, kind] of [[Custom, "markers"], [Path, "paths"]]) {
     test(kind + " manager stays open after panning, editing and deleting", async () => {
         const { marker, dialogs } = fixture(Type);
         const flights = [];
-        marker.mapMarkers.map = { flyTo: options => flights.push(options),
+        marker.mapMarkers.map = { getZoom: () => 6, flyTo: options => flights.push(options),
             getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, right: 1600, top: 0, bottom: 900 }) }) };
         await marker.loadFromScene();
         marker.showManager();
@@ -570,7 +570,8 @@ for (const [Type, kind] of [[Custom, "markers"], [Path, "paths"]]) {
         await press("pan-to");
         assert.equal(manager.rendered, true);
         // The manager covers the middle, so the target goes to the wider free side.
-        assert.deepEqual(flights[0].offset, [(860 + 1600) / 2 - 800, 0]);
+        const [lng, lat] = Type === Path ? [3, 4] : [1, 1];
+        assert.deepEqual(flights[0].center, [lng - ((860 + 1600) / 2 - 800) * 360 / (512 * 2 ** 6), lat]);
         await press("edit");
         assert.equal(manager.rendered, true);
         assert.ok(dialogs.windows.get((Type === Path ? "path" : "marker") + ":1"));
@@ -587,18 +588,29 @@ for (const [Type, kind] of [[Custom, "markers"], [Path, "paths"]]) {
 }
 
 test("panning keeps the target centered when the manager does not cover it", () => {
-    let flight;
-    const marker = Object.assign(Object.create(Custom.prototype), { mapMarkers: { map: { flyTo: o => { flight = o; },
+    let flight, zoom = 6;
+    const marker = Object.assign(Object.create(Custom.prototype), { mapMarkers: { map: { flyTo: o => { flight = o; }, getZoom: () => zoom,
         getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, right: 1600, top: 0, bottom: 900 }) }) } } });
     const at = (left, right, top, bottom) => ({ element: { getBoundingClientRect: () => ({ left, right, top, bottom }) } });
     marker.panBeside(at(20, 560, 100, 600), [1, 2]);
-    assert.deepEqual(flight, { center: [1, 2], offset: [0, 0], duration: 800 });
+    assert.deepEqual(flight, { center: [1, 2], duration: 800 });
     marker.panBeside(at(900, 1500, 100, 600), [1, 2]);
-    assert.deepEqual(flight.offset, [0, 0]);
+    assert.deepEqual(flight.center, [1, 2]);
     marker.panBeside(at(700, 1400, 100, 600), [1, 2]);
-    assert.deepEqual(flight.offset, [350 - 800, 0]);
+    assert.deepEqual(flight.center, [1 + 450 * 360 / (512 * 2 ** 6), 2]);
     marker.panBeside(at(50, 1550, 100, 600), [1, 2]);
-    assert.deepEqual(flight.offset, [0, 0], "a small screen leaves no useful side");
+    assert.deepEqual(flight.center, [1, 2], "a small screen leaves no useful side");
+    // The globe needs a larger turn than the flat map, but never past the horizon.
+    zoom = 3;
+    marker.panBeside(at(700, 1400, 100, 600), [1, 2]);
+    assert.ok(Math.abs(Math.sin((flight.center[0] - 1) * Math.PI / 180) - 450 * 2 * Math.PI / 4096) < 1e-9);
+    zoom = 1;
+    marker.panBeside(at(700, 1400, 100, 600), [1, 2]);
+    assert.ok(flight.center[0] - 1 < 45);
+    marker.mapMarkers.is2D = true;
+    zoom = 3;
+    marker.panBeside(at(700, 1400, 100, 600), [1, 2]);
+    assert.deepEqual(flight.center, [1 + 450 * 360 / 4096, 2]);
 });
 
 test("marker, path, pin and token labels hide instead of overlapping", () => {

@@ -65,15 +65,21 @@ export class Marker {
 
     // Managers stay open while the camera moves, so when one covers the middle
     // of the map, center the target in the larger free area beside it.
-    panBeside(dialog, center) {
+    panBeside(dialog, [lng, lat]) {
         const view = this.map.getContainer().getBoundingClientRect();
         const box = dialog.element.getBoundingClientRect();
         const x = (view.left + view.right) / 2, y = (view.top + view.bottom) / 2;
         const left = box.left - view.left, right = view.right - box.right;
         const covered = box.left < x && box.right > x && box.top < y && box.bottom > y;
         const target = right >= left ? view.right - right / 2 : view.left + left / 2;
-        const offset = covered && Math.max(left, right) > 100 ? [target - x, 0] : [0, 0];
-        this.map.flyTo({ center, offset, duration: 800 });
+        const shift = covered && Math.max(left, right) > 100 ? target - x : 0;
+        // MapLibre ignores flyTo's offset on the globe, so move the center itself.
+        const zoom = this.map.getZoom(), turns = shift / (512 * 2 ** zoom);
+        const flat = this.mapMarkers.is2D || zoom >= 5;
+        // The globe curves away at the edge. Stay clear of the horizon.
+        const angle = flat ? turns * 360 :
+            Math.asin(Math.max(-0.7, Math.min(0.7, turns * 2 * Math.PI))) * 180 / Math.PI;
+        this.map.flyTo({ center: [lng - angle, lat], duration: 800 });
     }
 
     // ── Lifecycle hooks ───────────────────────────────────────────────
