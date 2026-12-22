@@ -1,16 +1,42 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { PMTiles } from "../lib/pmtiles/pmtiles-bundle.js";
 import { SplitArchive, readRange } from "../scripts/tiles/archive.js";
 
 globalThis.window = { devicePixelRatio: 1 };
 globalThis.document = Object.assign(new EventTarget(), { hidden: false });
 globalThis.location = { origin: "https://game.example" };
-const { candidates, localUrl, resolveBase, wikiStyle, lookupFactory, LEGACY } = await import("../scripts/tiles/providers.js");
-const { MapSession } = await import("../scripts/map.js");
+const { candidates, localUrl, prepareMap, resolveBase, wikiStyle, lookupFactory, DATA, LEGACY, OFFLINE } = await import("../scripts/tiles/providers.js");
+const { MapSession, fallbackMessage } = await import("../scripts/map.js");
 const overview = readFileSync(new URL("../lib/pathfinder-wiki-maps/data/overview.pmtiles", import.meta.url));
 const slice = (bytes, offset, length) => Uint8Array.from(bytes.subarray(offset, offset + length)).buffer;
+
+// Serves the real overview file. `fail(range, options)` may return an error to throw.
+async function withMapServer(fail, run, userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/159.0.0.0") {
+    const saved = ["fetch", "navigator", "maplibregl"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]);
+    const set = (key, value) => Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+    const requests = [];
+    let load;
+    set("navigator", { userAgent });
+    set("maplibregl", { addProtocol(_, fn) { load = fn; } });
+    set("fetch", async (url, options) => {
+        const range = options.headers?.Range;
+        requests.push({ url, range, cache: options.cache });
+        options.signal?.throwIfAborted();
+        const error = fail(range, options);
+        if (error) throw error;
+        const [start, end] = range ? range.slice(6).split("-").map(Number) : [0, overview.length - 1];
+        return new Response(slice(overview, start, end - start + 1), range ? { status: 206,
+            headers: { "content-range": `bytes ${start}-${end}/${overview.length}` } } : { status: 200 });
+    });
+    try {
+        return await run({ requests, tile: (map, path) => load({ url: map.style.sources.golarion.url + path }, new AbortController()) });
+    } finally {
+        for (const [key, old] of saved) old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key];
+    }
+}
+const overviewCandidate = () => candidates({ mode: "local", local: "" })[0];
 
 test("source order is explicit and local mode never contacts an online provider", () => {
     const types = (mode,local) => candidates({mode,local}).map(c => c.type);
@@ -76,6 +102,111 @@ test("wrong format, missing Content-Range and ignored ranges fail closed", async
         await assert.rejects(readRange("https://example/",0,10),/requested range/);
         assert.equal(cancelled,true);
     } finally { globalThis.fetch = original; }
+});
+
+test("map ranges bypass the Chromium cache on Windows and keep it elsewhere", async () => {
+    const agents = [["Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/159.0.0.0 Safari/537.36", "no-store"],
+        ["Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0", "default"],
+        ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/159.0.0.0 Safari/537.36", "default"]];
+    for (const [agent, cache] of agents) await withMapServer(() => null, async ({ requests }) => {
+        assert.equal((await readRange("https://example/", 5, 10)).data.byteLength, 10);
+        assert.deepEqual(requests.map(r => r.cache), [cache]);
+    }, agent);
+});
+
+test("a range lost in the browser is read once more without the cache", async () => {
+    const lost = () => new TypeError("Failed to fetch");
+    const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/159.0.0.0 Safari/537.36";
+    await withMapServer((_, { cache }) => cache === "no-store" ? null : lost(), async ({ requests }) => {
+        const { data, size } = await readRange("https://example/", 5, 10);
+        assert.deepEqual(Buffer.from(data), overview.subarray(5, 15));
+        assert.equal(size, overview.length);
+        assert.deepEqual(requests.map(r => r.cache), ["default", "no-store"]);
+    }, mac);
+    await withMapServer(lost, async ({ requests }) => {
+        await assert.rejects(readRange("https://example/", 5, 10), /Failed to fetch/);
+        assert.equal(requests.length, 2);
+    });
+    // An answer from the server or a closed scene must not be asked for again.
+    await withMapServer(() => Error("HTTP 404"), async ({ requests }) => {
+        await assert.rejects(readRange("https://example/", 5, 10), /404/);
+        assert.equal(requests.length, 1);
+    });
+    const scene = new AbortController();
+    await withMapServer(() => { scene.abort(); return lost(); }, async ({ requests }) => {
+        await assert.rejects(readRange("https://example/", 5, 10, scene.signal));
+        assert.equal(requests.length, 1);
+    });
+});
+
+test("the overview still opens when the browser refuses any of its ranges", async () => {
+    let broken = false;
+    await withMapServer(range => broken && range ? new TypeError("Failed to fetch") : null, async ({ requests, tile }) => {
+        const map = await prepareMap(overviewCandidate(), new AbortController().signal);
+        // The header has arrived. Now every tile range fails, as on a second scene.
+        broken = true;
+        const tiles = await Promise.all(["/0/0/0", "/5/15/12", "/3/4/3"].map(path => tile(map, path)));
+        for (const { data } of tiles) assert.ok(data.byteLength > 0);
+        assert.equal(requests.filter(r => !r.range).length, 1, "one shared download of the small file");
+        const before = requests.length;
+        assert.ok((await tile(map, "/4/8/6")).data.byteLength > 0);
+        assert.equal(requests.length, before, "later tiles come from memory");
+    });
+});
+
+test("a failed range of a custom map never downloads the whole archive", async () => {
+    let broken = false;
+    await withMapServer(() => broken ? new TypeError("Failed to fetch") : null, async ({ requests, tile }) => {
+        const map = await prepareMap(candidates({ mode: "local", local: OFFLINE })[0], new AbortController().signal);
+        broken = true;
+        await assert.rejects(tile(map, "/5/15/12"), /Failed to fetch/);
+        assert.ok(requests.every(r => r.range));
+    });
+});
+
+test("bundled fonts and sprites resolve with Foundry's own path helper", async () => {
+    // Same rules as foundry.utils.getRoute in Foundry 14, which drops a trailing slash.
+    const before = globalThis.foundry;
+    try {
+        for (const prefix of ["", "/vtt"]) {
+            globalThis.foundry = { utils: { getRoute: path => prefix + "/" + path.replace(/(^\/+)|(\/+$)/g, "") } };
+            await withMapServer(() => null, async () => {
+                const { style } = await prepareMap(overviewCandidate(), new AbortController().signal);
+                const root = "https://game.example" + prefix + "/modules/atlas-overlay/";
+                const fonts = new Set(style.layers.flatMap(l => l.layout?.["text-font"] ?? []));
+                assert.ok(fonts.size);
+                const files = [style.sprite + ".json", style.sprite + ".png", ...[...fonts].map(font =>
+                    style.glyphs.replace("{fontstack}", font).replace("{range}", "0-255"))];
+                for (const file of files) {
+                    assert.ok(file.startsWith(root), file);
+                    assert.ok(existsSync(new URL("../" + file.slice(root.length), import.meta.url)), file);
+                }
+            });
+        }
+    } finally { globalThis.foundry = before; }
+});
+
+test("labels without an angle are drawn straight instead of failing the style", async () => {
+    await withMapServer(() => null, async () => {
+        const { style } = await prepareMap(overviewCandidate(), new AbortController().signal);
+        const rotated = style.layers.filter(l => l.layout?.["text-rotate"] !== undefined);
+        assert.deepEqual(rotated.map(l => l.id), ["symbol_labels"]);
+        assert.deepEqual(rotated[0].layout["text-rotate"], ["coalesce", ["get", "angle"], 0]);
+        // The vendored layers stay untouched.
+        const { default: vendored } = await import("../lib/pathfinder-wiki-maps/src/layers.js");
+        assert.equal(style.layers.length, vendored().length);
+        assert.deepEqual(vendored().find(l => l.id === "symbol_labels").layout["text-rotate"], ["get", "angle"]);
+    });
+});
+
+test("the GM learns how to restore the full map, players get the short notice", () => {
+    const lang = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
+    assert.equal(fallbackMessage("overview", true), "ATLAS.notification.overview");
+    assert.equal(fallbackMessage("overview", false), "ATLAS.notification.fallback");
+    assert.equal(fallbackMessage("local", true), "ATLAS.notification.fallback");
+    const text = lang["ATLAS.notification.overview"];
+    assert.ok(text.includes(lang["ATLAS.settings.mapSource.name"]));
+    assert.ok(text.includes(lang["ATLAS.settings.mapTilesUrl.name"]));
 });
 
 test("style rewrites assets to the proxy and refuses unrelated layers", () => {

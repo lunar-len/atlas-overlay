@@ -1,11 +1,14 @@
 import * as pm from "../../lib/pmtiles/pmtiles-bundle.js";
 import layers from "../../lib/pathfinder-wiki-maps/src/layers.js";
-import { SplitArchive, timedFetch, readRange, combineSignals } from "./archive.js";
+import { SplitArchive, timedFetch, readRange, rangeCacheMode, combineSignals } from "./archive.js";
 import { onlineRenderer } from "./renderer.js";
 
 export const WIKI = "https://map.pathfinderwiki.com/";
 export const DATA = "modules/atlas-overlay/lib/pathfinder-wiki-maps/data/";
+// 0.2.x bundled the full map here. A module update removes it.
 export const LEGACY = "pmtiles:///" + DATA + "golarion.pmtiles";
+// The offline ZIP is extracted into Foundry's Data folder and survives updates.
+export const OFFLINE = "pmtiles:///atlas-overlay/golarion.pmtiles";
 const attribution = '<a href="https://map.pathfinderwiki.com/">PathfinderWiki</a> · ' +
     '<a href="https://github.com/pf-wikis/mapping#acknowledgments">Credits</a> · ' +
     '<a href="https://paizo.com/licenses/communityuse">Paizo CUP</a>';
@@ -89,21 +92,31 @@ async function online(candidate, signal) {
     return { archive, engine, style, version, lookup: lookupFactory(base, signal) };
 }
 
+// Some labels in the archive have no angle. Without a default, MapLibre warns
+// "Expected value to be of type number, but found null instead".
+function bundledLayers() {
+    return layers().map(layer => layer.id !== "symbol_labels" ? layer :
+        { ...layer, layout: { ...layer.layout, "text-rotate": ["coalesce", ["get", "angle"], 0] } });
+}
+
 async function offline(candidate, signal) {
     const url = localUrl(candidate.local);
     let overview;
+    const download = async () => (await timedFetch(url, { signal, cache: rangeCacheMode() })).arrayBuffer();
     const getBytes = async (start, length, tileSignal) => {
         const abort = combineSignals(tileSignal, signal);
         if (!overview) {
             try { return await readRange(url, start, length, abort); }
             catch (err) {
-                // Some Foundry hosts ignore Range. Only allow a full GET of
-                // the small, known overview, never the large custom archive.
-                if (candidate.type !== "overview" || abort.aborted || start !== 0) throw err;
-                overview = await (await timedFetch(url, { signal })).arrayBuffer();
+                // Some Foundry hosts ignore Range, and a browser may refuse one
+                // at any time. Nothing is left to fall back to after the overview,
+                // so read this small, known file whole. Never do that with the
+                // large custom archive. Tiles that fail together share one GET.
+                if (candidate.type !== "overview" || abort.aborted) throw err;
+                overview ??= download().catch(error => { overview = null; throw error; });
             }
         }
-        return { data: overview.slice(start, start + length) };
+        return { data: (await overview).slice(start, start + length) };
     };
     const archive = new pm.PMTiles({
         getKey: () => url,
@@ -112,9 +125,9 @@ async function offline(candidate, signal) {
     const h = await archive.getHeader();
     if (h.specVersion !== 3 || h.tileType !== pm.TileType.Mvt) throw Error("Expected a single PMTiles v3 MVT archive");
     const style = {
-        version: 8, layers: layers(), sky: { "atmosphere-blend": 0.5 },
+        version: 8, layers: bundledLayers(), sky: { "atmosphere-blend": 0.5 },
         sources: { golarion: { type: "vector", attribution, url: "pmtiles://" + url } },
-        sprite: asset(DATA + "sprites"), glyphs: asset(DATA + "fonts/") + "{fontstack}/{range}.pbf",
+        sprite: asset(DATA + "sprites"), glyphs: asset(DATA + "fonts") + "/{fontstack}/{range}.pbf",
         transition: { duration: 300, delay: 0 }
     };
     return { archive, engine: maplibregl, style };

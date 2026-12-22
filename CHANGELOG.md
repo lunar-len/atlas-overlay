@@ -20,6 +20,17 @@ All notable changes to Atlas Overlay are documented here.
   loading countdown starts when the tab becomes visible.
 - Tokens created, moved or deleted on another scene no longer appear on the
   open map or change its tokens.
+- The map no longer disappears or drops to the overview when you switch scenes
+  without reloading the page. Chrome and Edge on Windows could refuse to read a
+  cached map file again. Atlas now skips that cache there, repeats a lost request
+  once and can load the overview as a whole file.
+- Offline map labels use the bundled font again, also when Foundry runs under a
+  route prefix.
+- Labels without a rotation angle no longer log "Expected value to be of type
+  number, but found null instead".
+- Worlds updated from 0.2.x no longer point at the map file that the update
+  removed. The default fallback is now the place where the offline ZIP is
+  extracted, and the GM is told how to restore the full map.
 
 ### Included from 0.2.3 (unreleased)
 

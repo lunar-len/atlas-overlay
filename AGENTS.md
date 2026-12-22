@@ -47,7 +47,7 @@ Existing scenes must keep working. Ask the maintainer before changing a shape be
 | Scene flag | `paths` | Array of records with `id`, `points`, `totalDistance` in kilometers and style fields |
 | Token and Note flags | `iconScale`, `labelScale` | Multiplier from 0.01 to 2 |
 | World settings | `mapSource`, `mapProxy`, `mapLocalFile`, `wikiAccess`, `pathStyle` | See `scripts/module.js` |
-| Hidden world setting | `mapTilesUrl` | Map path from 0.2.x. Read-only, supplies the defaults for the new settings |
+| Hidden world setting | `mapTilesUrl` | Map path from 0.2.x. Read-only, supplies the defaults for the new settings. The old bundled path is replaced by the offline ZIP path |
 
 Scene flags and world settings reach every connected client. Hiding something in the interface does not keep it secret from players.
 

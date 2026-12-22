@@ -90,9 +90,26 @@ export async function timedFetch(url, options = {}, timeout = 15000) {
     return response;
 }
 
+// Chromium on Windows can refuse repeated ranges of one cached file with
+// ERR_CACHE_OPERATION_NOT_SUPPORTED, usually after a scene change. PMTiles
+// skips the browser cache there for its own requests, so do the same.
+export function rangeCacheMode(agent = globalThis.navigator?.userAgent ?? "") {
+    return /Windows/.test(agent) && /Chrome|Chromium|Edg|OPR|Brave/.test(agent) ? "no-store" : "default";
+}
+
 export async function readRange(url, offset, length, signal) {
+    try { return await requestRange(url, offset, length, signal, rangeCacheMode()); }
+    catch (err) {
+        // fetch reports network and cache failures as TypeError. One lost piece
+        // must not disable the whole map source, so ask once more.
+        if (!(err instanceof TypeError) || signal?.aborted) throw err;
+        return requestRange(url, offset, length, signal, "no-store");
+    }
+}
+
+async function requestRange(url, offset, length, signal, cache) {
     const end = offset + length - 1;
-    const res = await timedFetch(url, { signal, headers: { Range: "bytes=" + offset + "-" + end } });
+    const res = await timedFetch(url, { signal, cache, headers: { Range: "bytes=" + offset + "-" + end } });
     const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get("content-range") ?? "");
     if (res.status !== 206 || (match && (+match[1] !== offset || +match[2] !== end))) {
         await res.body?.cancel();

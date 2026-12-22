@@ -10,6 +10,7 @@
     "ATLAS.source.pending": "Map offline. Finish editing and close Atlas dialogs to switch to the backup.",
     "ATLAS.source.loading": "Loading",
     "ATLAS.notification.fallback": "Atlas switched to {source}. The selected source is unavailable. See the browser console for details.",
+    "ATLAS.notification.overview": "Atlas is showing the built-in overview (zoom 0-5) because the full map is unavailable. In the Atlas Overlay settings, check Map Source and Local Map / Fallback File, or install the offline map ZIP from the release.",
     "ATLAS.notification.articleError": "Could not load a PathfinderWiki article for this location.",
     "ATLAS.settings.mapTilesUrl.name": "Local Map / Fallback File",
     "ATLAS.settings.mapTilesUrl.hint": "Optional PMTiles v3 file with MVT tiles. Choose a file in Foundry Data or enter an HTTPS URL. Leave empty to use the included overview.",

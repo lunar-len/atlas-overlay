@@ -168,9 +168,14 @@ overlay is waiting to switch. Reopen the scene to retry the primary source.
 The optional local file must be a single PMTiles v3 MVT archive compatible
 with the bundled Golarion layers. It must support HTTP range requests.
 Keep old maps outside the module folder before updating Foundry modules.
-Extract the optional offline ZIP into Foundry's `Data/` directory and set
-**Local Map / Fallback File** to `pmtiles:///atlas-overlay/golarion.pmtiles`.
-The original path inside the module is still recognized if present.
+Extract the optional offline ZIP into Foundry's `Data/` directory. It lands at
+`pmtiles:///atlas-overlay/golarion.pmtiles`, the default **Local Map / Fallback
+File**. To use it without a proxy, set **Map Source** to **Local / custom PMTiles**.
+
+**Updating from 0.2.x:** the full map is no longer inside the module, and the
+update removes the old copy. Until you install the offline ZIP or configure the
+proxy, Atlas shows the built-in overview. If you still keep a map at the old path
+inside the module, enter that path in **Local Map / Fallback File**.
 The local and overview maps are snapshots and do not auto-update.
 
 ### Development checks

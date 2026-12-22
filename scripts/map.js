@@ -8,6 +8,11 @@ export function mapSettings() {
     return { mode: get("mapSource"), local: get("mapLocalFile"), proxy: get("mapProxy") };
 }
 
+// Losing the full map after an update is a setup problem that only the GM can fix.
+export function fallbackMessage(type, isGM) {
+    return "ATLAS.notification." + (type === "overview" && isGM ? "overview" : "fallback");
+}
+
 export function createMap({ engine, style }, container, view) {
     const map = new engine.Map({
         container, hash: "location", center: view?.center ?? [20, 20], zoom: view?.zoom ?? 3,

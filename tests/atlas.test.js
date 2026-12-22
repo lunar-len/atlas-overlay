@@ -66,7 +66,9 @@ test("register world access on init, preserving trusted default", async () => {
     try {
         hooks.init();
         assert.equal(registered.mapSource.default, "proxy");
-        assert.equal(registered.mapLocalFile.default, registered.mapTilesUrl.default);
+        // 0.2.x kept the map inside the module, and updates remove it from there.
+        assert.equal(registered.mapTilesUrl.default, "pmtiles:///modules/atlas-overlay/lib/pathfinder-wiki-maps/data/golarion.pmtiles");
+        assert.equal(registered.mapLocalFile.default, "pmtiles:///atlas-overlay/golarion.pmtiles");
     } finally { game.settings.get = get; }
     const setting = registered.wikiAccess;
     assert.equal(setting.scope, "world");

@@ -1,6 +1,6 @@
 import { MapMarkers } from "./markers-on-globe.js";
-import { MapSession, mapSettings, projection } from "./map.js";
-import { LEGACY } from "./tiles/providers.js";
+import { MapSession, fallbackMessage, mapSettings, projection } from "./map.js";
+import { LEGACY, OFFLINE } from "./tiles/providers.js";
 import { addHooks } from "./hooks.js";
 
 import { MODULE_ID } from "./constants.js";
@@ -19,7 +19,7 @@ function registerSettings() {
         config: true,
         type: String,
         restricted: true,
-        default: oldPath,
+        default: oldPath === LEGACY ? OFFLINE : oldPath,
         onChange: () => ui.notifications.info(game.i18n.localize("ATLAS.settings.mapTilesUrl.reload"))
     });
 
@@ -228,7 +228,7 @@ Hooks.on("canvasReady", (canvas) => {
         const label = game.i18n.localize("ATLAS.source." + type);
         status.textContent = (loading ? game.i18n.localize("ATLAS.source.loading") + " " : "") +
             label + (version ? " · " + version : "");
-        if (fallback) ui.notifications.warn(game.i18n.format("ATLAS.notification.fallback", { source: label }));
+        if (fallback) ui.notifications.warn(game.i18n.format(fallbackMessage(type, game.user.isGM), { source: label }));
     });
     session.start();
 });
