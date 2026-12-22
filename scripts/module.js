@@ -1,13 +1,12 @@
 import { MapMarkers } from "./markers-on-globe.js";
 import { MapSession, fallbackMessage, mapSettings, projection } from "./map.js";
-import { LEGACY, OFFLINE } from "./tiles/providers.js";
+import { LEGACY, FULL } from "./tiles/providers.js";
 import { addHooks } from "./hooks.js";
 
 import { MODULE_ID } from "./constants.js";
 // ── Settings registration ─────────────────────────────────────────────
 function registerSettings() {
-    // Keep the 0.2.x value read-only so a new fallback file cannot silently
-    // change the default source from proxy to local on the next launch.
+    // The map path from 0.2.x, read-only. It supplies the default below.
     game.settings.register(MODULE_ID, "mapTilesUrl", {
         scope: "world", config: false, type: String, default: LEGACY
     });
@@ -19,7 +18,7 @@ function registerSettings() {
         config: true,
         type: String,
         restricted: true,
-        default: oldPath === LEGACY ? OFFLINE : oldPath,
+        default: oldPath === LEGACY ? FULL : oldPath,
         onChange: () => ui.notifications.info(game.i18n.localize("ATLAS.settings.mapTilesUrl.reload"))
     });
 
@@ -27,8 +26,8 @@ function registerSettings() {
     game.settings.register(MODULE_ID, "mapSource", {
         name: "ATLAS.settings.mapSource.name", hint: "ATLAS.settings.mapSource.hint",
         scope: "world", config: true, restricted: true, type: String,
-        choices: { proxy: "ATLAS.source.proxy", direct: "ATLAS.source.direct", local: "ATLAS.source.local" },
-        default: oldPath && oldPath !== LEGACY ? "local" : "proxy", onChange: reload
+        choices: { local: "ATLAS.source.local", proxy: "ATLAS.source.proxy", direct: "ATLAS.source.direct" },
+        default: "local", onChange: reload
     });
     game.settings.register(MODULE_ID, "mapProxy", {
         name: "ATLAS.settings.mapProxy.name", hint: "ATLAS.settings.mapProxy.hint",

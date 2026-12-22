@@ -7,8 +7,9 @@ export const WIKI = "https://map.pathfinderwiki.com/";
 export const DATA = "modules/atlas-overlay/lib/pathfinder-wiki-maps/data/";
 // 0.2.x bundled the full map here. A module update removes it.
 export const LEGACY = "pmtiles:///" + DATA + "golarion.pmtiles";
-// The offline ZIP is extracted into Foundry's Data folder and survives updates.
-export const OFFLINE = "pmtiles:///atlas-overlay/golarion.pmtiles";
+// The full map is a data module of its own, so updates of the code stay small.
+// Foundry serves its file even in worlds where that module is not enabled.
+export const FULL = "pmtiles:///modules/atlas-overlay-map/golarion.pmtiles";
 const attribution = '<a href="https://map.pathfinderwiki.com/">PathfinderWiki</a> · ' +
     '<a href="https://github.com/pf-wikis/mapping#acknowledgments">Credits</a> · ' +
     '<a href="https://paizo.com/licenses/communityuse">Paizo CUP</a>';

@@ -8,8 +8,12 @@ All notable changes to Atlas Overlay are documented here.
   and local Golarion maps. Reads versioned split MLT archives on demand.
 - Added a browser cache, source status and fallback to a local MVT archive
   and a bundled zoom 0–5 overview. Saved scene data remains in place.
-- Separated the full offline map from the module. Added Nginx and Caddy
-  examples and a connectivity check in the server package.
+- The full Golarion map is the default and needs no setup. It moved into a
+  separate data module, **Atlas Overlay: Golarion Map**, which Foundry offers
+  during installation and updates. The download shrank from 247 to 108 MB with
+  no visible change, and updates of Atlas itself no longer repeat it.
+- The PathfinderWiki proxy is optional and meant for advanced users. Added Nginx
+  and Caddy examples and a connectivity check in the server package.
 
 ### Fixed
 
@@ -29,8 +33,8 @@ All notable changes to Atlas Overlay are documented here.
 - Labels without a rotation angle no longer log "Expected value to be of type
   number, but found null instead".
 - Worlds updated from 0.2.x no longer point at the map file that the update
-  removed. The default fallback is now the place where the offline ZIP is
-  extracted, and the GM is told how to restore the full map.
+  removed. They use the new map module, and the GM is told how to install it if
+  it is missing.
 
 - Alt-click opens PathfinderWiki from the Foundry desktop app again. The article
   opens in the system browser. If a browser blocks the new tab, Atlas shows a

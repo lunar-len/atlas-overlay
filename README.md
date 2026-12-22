@@ -4,8 +4,8 @@ An interactive 3D globe / 2D map overlay for **Foundry Virtual Tabletop (v13 & v
 Drape a vector world map over any scene, drop persistent markers, draw measured
 paths, and ping locations for the whole party to see.
 
-The GM can stream the latest compatible Golarion map from PathfinderWiki,
-use a separate local map, or play with the included overview.
+The full Golarion map works out of the box. Advanced users can stream the
+latest map from PathfinderWiki instead, or supply their own file.
 
 > **Pre-release (v0.3.0).** Back up your world before upgrading.
 > For an unpublished build use the supplied ZIP and the manual installation
@@ -63,12 +63,21 @@ https://github.com/lunar-len/atlas-overlay/releases/latest/download/module.json
 1. Download the latest `module.zip` from the
    [Releases page](https://github.com/lunar-len/atlas-overlay/releases).
 2. Extract into `<FoundryUserData>/Data/modules/atlas-overlay/`.
-3. Enable the module in your world.
+3. For the full map, extract `atlas-overlay-map.zip` from the
+   [map release](https://github.com/lunar-len/atlas-overlay/releases/tag/map)
+   into `<FoundryUserData>/Data/modules/atlas-overlay-map/`.
+4. Enable the module in your world.
 
 ### Dependencies
 
 - **[libWrapper](https://foundryvtt.com/packages/lib-wrapper)** (required) —
   Foundry will prompt you to install it on first activation.
+- **Atlas Overlay: Golarion Map** (recommended) — the full map, zoom levels
+  0–12. Foundry offers it together with Atlas Overlay and also when you update
+  from an older version: keep it ticked and choose the automatic installation.
+  It is about 110 MB to download and 215 MB on disk. It is a separate module so
+  that updates of Atlas Overlay itself stay around 10 MB. Without it, Atlas
+  shows the included overview (zoom levels 0–5).
 
 ---
 
@@ -151,16 +160,18 @@ sees every name.
 
 ## Map Tiles
 
-Choose **Module Settings → Atlas Overlay → Map Source** for the world.
-Save and reload each client. The GM sees the active source in the lower left.
+The full map from the **Atlas Overlay: Golarion Map** module is used by default
+and needs no setup or Internet connection. To change that, choose
+**Module Settings → Atlas Overlay → Map Source** for the world, save and reload
+each client. The GM sees the active source in the lower left.
 The online modes also show the build number. Each client handles outages
 independently, so a player may see a different level of detail.
 
 | Map Source | Behavior |
 | --- | --- |
-| PathfinderWiki via server proxy | Default for a new world. Configure the reverse proxy first. The default **PathfinderWiki Proxy** path is `/atlas-map/` on the Foundry origin. |
-| PathfinderWiki direct | Requests map assets from the Wiki in each player's browser. Requires CORS and access to the Content-Range header. If blocked, use the proxy or local mode. |
-| Local / custom PMTiles | Uses **Local Map / Fallback File**. Clear it to start directly on the built-in overview. Existing worlds with a custom map default to local mode. |
+| Full map on this server | Default. Uses **Map File**, which points at the Golarion Map module. Choose another file to use your own map, or clear the field to use the built-in overview. |
+| PathfinderWiki via server proxy (advanced) | Always the latest Wiki map. Configure the reverse proxy first. The default **PathfinderWiki Proxy** path is `/atlas-map/` on the Foundry origin. |
+| PathfinderWiki direct (advanced) | Requests map assets from the Wiki in each player's browser. Requires CORS and access to the Content-Range header. If blocked, use the proxy or local mode. |
 
 The proxy is installed separately. See the [server examples and Russian setup guide](https://github.com/lunar-len/atlas-overlay/tree/main/server)
 or the server ZIP for Nginx, Caddy and a Node.js connectivity check.
@@ -168,22 +179,19 @@ or the server ZIP for Nginx, Caddy and a Node.js connectivity check.
 When opening a scene online, Atlas reads the current build ID and requests
 the style, fonts, sprites, article links and PMTiles ranges for that build.
 A browser cache of up to 48 MiB stores tile ranges by version. A failed
-connection tries the configured local file, then the included Golarion
+connection tries **Map File**, then the included Golarion
 overview (detail levels 0–5). Finish drafts and close Atlas dialogs if the
 overlay is waiting to switch. Reopen the scene to retry the primary source.
 
-The optional local file must be a single PMTiles v3 MVT archive compatible
+Your own **Map File** must be a single PMTiles v3 MVT archive compatible
 with the bundled Golarion layers. It must support HTTP range requests.
-Keep old maps outside the module folder before updating Foundry modules.
-Extract the optional offline ZIP into Foundry's `Data/` directory. It lands at
-`pmtiles:///atlas-overlay/golarion.pmtiles`, the default **Local Map / Fallback
-File**. To use it without a proxy, set **Map Source** to **Local / custom PMTiles**.
+Keep it outside the module folders, because updates replace them.
 
-**Updating from 0.2.x:** the full map is no longer inside the module, and the
-update removes the old copy. Until you install the offline ZIP or configure the
-proxy, Atlas shows the built-in overview. If you still keep a map at the old path
-inside the module, enter that path in **Local Map / Fallback File**.
-The local and overview maps are snapshots and do not auto-update.
+**Updating from 0.2.x:** the full map moved from the module into the Golarion
+Map module, and the update removes the old copy. Accept the module that Foundry
+offers during the update. It does not have to be enabled in the world. Worlds
+with their own map file keep it. The full map and the overview are snapshots
+and do not follow the Wiki.
 
 ### Development checks
 
@@ -203,7 +211,11 @@ package. Without it, `python build/package.py` creates a preview that can
 fetch the integrity-checked MapLibre 6 package from registry.npmjs.org
 on first online use in a secure context (HTTPS or localhost). Restrictive
 content policies may block this. Both offline paths include their renderer.
-Add `--offline` to package a separate full MVT map if available.
+To build the full map module, run
+`node --max-old-space-size=6000 build/full-map.mjs path/to/golarion.pmtiles`
+(about two minutes), then `python build/package.py --map`. The first step leaves
+out only what cannot be seen: coordinates finer than MapLibre draws and a text
+property that Atlas does not read.
 Use `node build/overview.mjs path/to/golarion.pmtiles` to rebuild the
 overview from a compatible single-file MVT snapshot.
 

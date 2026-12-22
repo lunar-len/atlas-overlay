@@ -10,7 +10,8 @@ In the maintainer's local copy, read `../../../HANDOFF.md` for work in progress 
 |---|---|
 | `npm test` | Required before every commit. Node 22. Needs no `npm install` |
 | `python tests/preview.py` | Serves a browser preview with a simulated scene. The README lists the source and fixture options |
-| `python build/package.py` | Builds the ZIPs in `dist/` and overwrites those with the same version. `--offline` adds the full local map |
+| `python build/package.py` | Builds the ZIPs in `dist/` and overwrites those with the same version. `--map` adds the full map module and needs `dist/golarion.pmtiles` |
+| `node --max-old-space-size=6000 build/full-map.mjs <snapshot>` | Shrinks a full MVT snapshot into `dist/golarion.pmtiles` without visible changes. Takes about two minutes |
 | `node build/vendor-maplibre.mjs` | Downloads MapLibre 6 into `lib/maplibre-6/`, which is not in git |
 | `node --check <file>` | Syntax check. There is no linter or bundler |
 | `npm ci` | Only for updating vendored libraries. Its `postinstall` rewrites files in `lib/`, so check `git status lib/` afterwards |
@@ -33,6 +34,8 @@ There are two renderers. MapLibre 5 in `lib/maplibre-gl` is a global script and 
 | `scripts/dialogs.js` | `SceneDialogs`: one window per key, closed with the scene |
 | `scripts/utils.js` | Escaping, colors, scale fields, context menu, journal access |
 | `lib/` | Vendored or generated code. Do not edit by hand, except `lib/turf/turf-entry.js` |
+| `map-module/` | Manifest of `atlas-overlay-map`, the data module with the full map. The main manifest recommends it |
+| `build/` | Packaging and map tools |
 | `server/` | Nginx and Caddy proxy examples and a connectivity check, shipped as a separate ZIP |
 | `tests/` | Automated tests with stand-ins for Foundry and MapLibre, plus the browser preview |
 
@@ -47,7 +50,7 @@ Existing scenes must keep working. Ask the maintainer before changing a shape be
 | Scene flag | `paths` | Array of records with `id`, `points`, `totalDistance` in kilometers and style fields |
 | Token and Note flags | `iconScale`, `labelScale` | Multiplier from 0.01 to 2 |
 | World settings | `mapSource`, `mapProxy`, `mapLocalFile`, `wikiAccess`, `pathStyle` | See `scripts/module.js` |
-| Hidden world setting | `mapTilesUrl` | Map path from 0.2.x. Read-only, supplies the defaults for the new settings. The old bundled path is replaced by the offline ZIP path |
+| Hidden world setting | `mapTilesUrl` | Map path from 0.2.x. Read-only, supplies the defaults for the new settings. The old bundled path is replaced by the path of the map module |
 
 Scene flags and world settings reach every connected client. Hiding something in the interface does not keep it secret from players.
 
@@ -86,7 +89,7 @@ A version bump touches `module.json`, `package.json`, `package-lock.json`, the v
 Publishing a GitHub release runs `.github/workflows/release.yml`. It runs the tests, bundles MapLibre 6, builds the ZIPs with `build/package.py`, and attaches `module.json`, `module.zip` and the server ZIP. Two things are easy to miss:
 
 - `build/package.py` packs a fixed list of files. A new file outside `scripts/`, `styles/` and the fonts folder ships only after you add it there.
-- The workflow does not attach the offline map ZIP. It has to be uploaded by hand.
+- The full map is not in git, so the workflow cannot build it. It lives in a release of its own with the tag `map`, which must exist before the first code release that recommends it. Upload `dist/atlas-overlay-map.json` as is and `dist/atlas-overlay-map-<version>.zip` as `atlas-overlay-map.zip`. Create that release with `--latest=false`, because the module's manifest URL follows the latest release. For a new map, raise the version in `map-module/module.json` and replace both files in the same release.
 
 ## Licensing
 

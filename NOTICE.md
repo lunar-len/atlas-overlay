@@ -61,8 +61,9 @@ from [npm](https://www.npmjs.com/package/maplibre-gl/v/6.19.0).
 - Map data and a portion of the rendering layer code are derived from this
   project. Bundled assets reside under `lib/pathfinder-wiki-maps/`.
   The included overview contains the original MVT tile payloads at zoom
-  0 through 5 from the project's local Golarion snapshot. The optional
-  offline download contains the full snapshot.
+  0 through 5 from the project's local Golarion snapshot. The separate
+  Golarion Map module contains the full snapshot with coordinates rounded to
+  the precision that MapLibre draws and without the unused `text` property.
 - The cartographic data is community-contributed under the terms described in
   the upstream repository.
 

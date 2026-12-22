@@ -1,13 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { PMTiles } from "../lib/pmtiles/pmtiles-bundle.js";
+import { roundGeometry } from "../build/mvt.mjs";
+import { openArchive } from "../build/pmtiles.mjs";
 import { SplitArchive, readRange } from "../scripts/tiles/archive.js";
 
 globalThis.window = { devicePixelRatio: 1 };
 globalThis.document = Object.assign(new EventTarget(), { hidden: false });
 globalThis.location = { origin: "https://game.example" };
-const { candidates, localUrl, prepareMap, resolveBase, wikiStyle, lookupFactory, DATA, LEGACY, OFFLINE } = await import("../scripts/tiles/providers.js");
+const { candidates, localUrl, prepareMap, resolveBase, wikiStyle, lookupFactory, DATA, LEGACY, FULL } = await import("../scripts/tiles/providers.js");
 const { MapSession, fallbackMessage } = await import("../scripts/map.js");
 const overview = readFileSync(new URL("../lib/pathfinder-wiki-maps/data/overview.pmtiles", import.meta.url));
 const slice = (bytes, offset, length) => Uint8Array.from(bytes.subarray(offset, offset + length)).buffer;
@@ -157,7 +163,7 @@ test("the overview still opens when the browser refuses any of its ranges", asyn
 test("a failed range of a custom map never downloads the whole archive", async () => {
     let broken = false;
     await withMapServer(() => broken ? new TypeError("Failed to fetch") : null, async ({ requests, tile }) => {
-        const map = await prepareMap(candidates({ mode: "local", local: OFFLINE })[0], new AbortController().signal);
+        const map = await prepareMap(candidates({ mode: "local", local: FULL })[0], new AbortController().signal);
         broken = true;
         await assert.rejects(tile(map, "/5/15/12"), /Failed to fetch/);
         assert.ok(requests.every(r => r.range));
@@ -367,4 +373,99 @@ test("changing scenes during preparation cancels the request without fallback", 
     await load;
     assert.equal(active.aborted,true);
     assert.deepEqual(steps,["loading proxy"]);
+});
+
+const manifest = path => JSON.parse(readFileSync(new URL("../" + path, import.meta.url)));
+
+test("Foundry offers the full map module, and the default path leads into it", () => {
+    const main = manifest("module.json"), map = manifest("map-module/module.json");
+    const offered = main.relationships.recommends.find(m => m.id === map.id);
+    assert.equal(offered.manifest, map.manifest);
+    assert.ok(offered.reason);
+    // As a requirement it would block module settings in worlds that do not enable it.
+    assert.ok(!main.relationships.requires.some(m => m.id === map.id));
+    assert.equal(FULL, `pmtiles:///modules/${map.id}/golarion.pmtiles`);
+    // The map has its own release. "latest" always points at the code.
+    for (const url of [map.manifest, map.download]) assert.match(url, /\/releases\/download\/map\//);
+    assert.ok(main.manifest.includes("/releases/latest/"));
+    const lang = manifest("languages/en.json");
+    assert.ok(lang["ATLAS.notification.overview"].includes(map.title));
+    assert.ok(lang["ATLAS.settings.mapTilesUrl.hint"].includes(map.title));
+});
+
+test("rounding map geometry drops only what no longer has a size", () => {
+    const zigzag = n => n < 0 ? -n * 2 - 1 : n * 2;
+    const ring = (...points) => {
+        const out = [];
+        let [x, y] = ring.at;
+        points.forEach(([px, py], i) => {
+            if (i === 0) out.push(9); else if (i === 1) out.push(2 | (points.length - 1) * 8);
+            out.push(zigzag(px - x), zigzag(py - y));
+            [x, y] = [px, py];
+        });
+        ring.at = [x, y];
+        return [...out, 15];
+    };
+    const shape = (...rings) => { ring.at = [0, 0]; return rings.flatMap(points => ring(...points)); };
+    const square = [[0, 0], [1280, 0], [1280, 1280], [0, 1280]], hole = [[256, 256], [256, 512], [512, 512], [512, 256]];
+    const speck = [[2000, 2000], [2010, 2000], [2010, 2010], [2000, 2010]], speckHole = [[2002, 2002], [2002, 2006], [2006, 2006]];
+    const scale = 1 / 128, small = points => points.map(p => p.map(n => n * scale));
+    assert.deepEqual(roundGeometry(shape(square, hole), 3, scale), shape(small(square), small(hole)));
+    assert.deepEqual(roundGeometry(shape(speck, speckHole, square), 3, scale), shape(small(square)));
+    assert.equal(roundGeometry(shape(speck), 3, scale), null);
+    // A point always stays, and a line keeps its distinct vertices.
+    assert.deepEqual(roundGeometry([9, zigzag(130), zigzag(-130)], 1, scale), [9, zigzag(1), zigzag(-1)]);
+    assert.deepEqual(roundGeometry([9, 0, 0, 2 | 2 * 8, zigzag(10), 0, zigzag(1270), 0], 2, scale), [9, 0, 0, 2 | 8, zigzag(10), 0]);
+});
+
+// An independent reader: every feature with its attributes and untouched geometry.
+function readTile(data) {
+    const fields = bytes => {
+        const list = [];
+        for (let p = 0; p < bytes.length;) {
+            const varint = () => {
+                let n = 0, shift = 1, byte;
+                do { byte = bytes[p++]; n += (byte & 127) * shift; shift *= 128; } while (byte & 128);
+                return n;
+            };
+            const key = varint(), value = varint();
+            list.push([key >> 3, key & 7 ? bytes.subarray(p, p += value) : value]);
+        }
+        return list;
+    };
+    const varints = bytes => fields(Buffer.concat([...bytes].map((byte, i) =>
+        i === 0 || bytes[i - 1] < 128 ? Buffer.from([8, byte]) : Buffer.from([byte])))).map(([, n]) => n);
+    return fields(Buffer.from(data)).flatMap(([, layer]) => {
+        const parts = fields(layer), all = id => parts.filter(([field]) => field === id).map(([, value]) => value);
+        const keys = all(3).map(String), values = all(4).map(value => value.toString("latin1"));
+        return all(2).map(feature => {
+            const found = Object.fromEntries(fields(feature)), tags = varints(found[2] ?? []);
+            return { layer: String(all(1)[0]), extent: all(5)[0], id: found[1], type: found[3], geometry: found[4].toString("hex"),
+                tags: Object.fromEntries(tags.filter((_, i) => i % 2 === 0).map((key, i) => [keys[key], values[tags[i * 2 + 1]]])) };
+        });
+    });
+}
+
+test("the full map builder keeps every address and drops only unused data", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "atlas-map-"));
+    try {
+        const input = fileURLToPath(new URL("../lib/pathfinder-wiki-maps/data/overview.pmtiles", import.meta.url));
+        const output = join(dir, "golarion.pmtiles");
+        execFileSync(process.execPath, [fileURLToPath(new URL("../build/full-map.mjs", import.meta.url)), input, output]);
+        const before = openArchive(input), after = openArchive(output), bytes = readFileSync(output);
+        assert.equal(after.header.tileCompression, 1);
+        assert.equal(after.header.maxZoom, before.header.maxZoom);
+        assert.equal(after.header.numAddressedTiles, before.header.numAddressedTiles);
+        const ids = archive => [...archive.entries()].flatMap(e => Array.from({ length: e.runLength }, (_, i) => e.tileId + i));
+        assert.deepEqual(ids(after), ids(before));
+        // Read it back the way the browser does.
+        const read = archive => new PMTiles({ getKey: () => "test", getBytes: async (start, length) => ({ data: slice(archive, start, length) }) });
+        const [oldMap, newMap] = [read(overview), read(bytes)];
+        for (const [z, x, y] of [[0, 0, 0], [3, 4, 3], [5, 15, 12]]) {
+            const old = readTile((await oldMap.getZxy(z, x, y)).data), slim = readTile((await newMap.getZxy(z, x, y)).data);
+            for (const feature of old) delete feature.tags.text;
+            assert.ok(old.some(f => f.tags.link || z === 0));
+            assert.deepEqual(slim, old);
+        }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
 });
