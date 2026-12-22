@@ -15,6 +15,22 @@ function registerSettings() {
         onChange: () => ui.notifications.info(game.i18n.localize("ATLAS.settings.mapTilesUrl.reload"))
     });
 
+    game.settings.register(MODULE_ID, "wikiAccess", {
+        name: "ATLAS.settings.wikiAccess.name",
+        hint: "ATLAS.settings.wikiAccess.hint",
+        scope: "world",
+        config: true,
+        restricted: true,
+        type: String,
+        choices: {
+            gm: "ATLAS.settings.wikiAccess.gm",
+            trusted: "ATLAS.settings.wikiAccess.trusted",
+            all: "ATLAS.settings.wikiAccess.all"
+        },
+        default: "trusted",
+        onChange: () => game.modules.get(MODULE_ID)?.mapMarkers?.wiki?.refreshHover()
+    });
+
     game.settings.register(MODULE_ID, "pathStyle", {
         name: "ATLAS.settings.pathStyle.name",
         hint: "ATLAS.settings.pathStyle.hint",
@@ -67,10 +83,8 @@ Hooks.on("renderSettingsConfig", (app, html) => {
 });
 
 // ── Foundry hooks ─────────────────────────────────────────────────────
-Hooks.once("ready", () => {
-    registerSettings();
-    addHooks();
-});
+Hooks.once("init", registerSettings);
+Hooks.once("ready", addHooks);
 
 Hooks.on("getSceneControlButtons", (controls) => {
     if (!canvas?.scene?.getFlag(MODULE_ID, "enabled")) return;
@@ -139,7 +153,11 @@ Hooks.on("getSceneControlButtons", (controls) => {
     else controls["globe-map"] = group;
 });
 
+// The scene can change while the initial map style is still loading.
+let pendingMap;
 Hooks.on("canvasTearDown", () => {
+    pendingMap?.remove();
+    pendingMap = null;
     const mod = game.modules.get(MODULE_ID);
     mod.mapMarkers?.destroy();
     mod.mapMarkers = null;
@@ -162,9 +180,13 @@ Hooks.on("canvasReady", (canvas) => {
 
     const [map, projection] = createMap();
 
-    Hooks.once(`${MODULE_ID}.style.load`, (_map) => {
+    pendingMap = map;
+    const scene = canvas.scene;
+    map.once("style.load", () => {
+        if (pendingMap !== map || canvas.scene !== scene) return;
+        pendingMap = null;
         mod.mapMarkers?.destroy();
-        mod.mapMarkers = new MapMarkers(_map, canvas.scene, projection);
+        mod.mapMarkers = new MapMarkers(map, scene, projection);
         ui.controls.render();
     });
 });

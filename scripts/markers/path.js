@@ -1,5 +1,5 @@
 import { Marker } from "./marker.js";
-import { showContextMenu, escapeHtml, confirmDelete, safeColor } from "../utils.js";
+import { showContextMenu, escapeHtml, changedFields, confirmDelete, safeColor } from "../utils.js";
 import * as turf from "../../lib/turf/turf-bundle.js";
 import { MODULE_ID } from "../constants.js";
 const FLAG_KEY = "paths";
@@ -18,7 +18,7 @@ export class PathMarker extends Marker {
         super(mapMarkers);
         this.isDrawingMode = false;
         this._escHandler = (e) => {
-            if (!this.isDrawingMode) return;
+            if (!this.isDrawingMode || e.target?.closest?.("input, textarea, select, [contenteditable], dialog")) return;
             if (e.key === "Escape") this._cancelDrawing();
             else if (e.key === "Enter") this.toggleDrawMode();
         };
@@ -124,11 +124,10 @@ export class PathMarker extends Marker {
     addFoundryHooks() {
         // Paths live in scene flags. When the GM finalizes/edits/deletes a path,
         // setFlag fires `updateScene` on every client — reload so players see it
-        // without re-entering the scene. Skip while this client is mid-draw.
+        // without re-entering the scene. The draw preview is a separate source.
         this.mapMarkers.addFoundryHook("updateScene", (scene, changes) => {
             if (scene.id !== this.scene.id) return;
             if (!foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.${FLAG_KEY}`)) return;
-            if (this.isDrawingMode) return;
             this.loadFromScene();
         });
     }
@@ -137,6 +136,7 @@ export class PathMarker extends Marker {
     toggleDrawMode() {
         if (!game.user.isGM) return;
         this.isDrawingMode = !this.isDrawingMode;
+        this.mapMarkers.wiki.refreshHover();
         if (this.isDrawingMode) {
             this.currentPath = {
                 id: crypto.randomUUID(),
@@ -162,6 +162,7 @@ export class PathMarker extends Marker {
         this.currentPath = null;
         this.previewSource?.setData(this._emptyFC());
         this.isDrawingMode = false;
+        this.mapMarkers.wiki.refreshHover();
         this.map.dragPan.enable();
         ui.controls.render();
     }
@@ -194,9 +195,7 @@ export class PathMarker extends Marker {
 
     _finalizePath() {
         if (this.currentPath?.points?.length >= 2) {
-            this.paths.push(this.currentPath);
-            this._refreshPaths();
-            this._saveToScene();
+            this.commitRecord(FLAG_KEY, this.currentPath.id, this.currentPath, "create");
         }
         this.currentPath = null;
         this.previewSource?.setData(this._emptyFC());
@@ -259,11 +258,9 @@ export class PathMarker extends Marker {
     // ── Persistence ───────────────────────────────────────────────────
     loadFromScene() {
         this.paths = foundry.utils.deepClone(this.scene.getFlag(MODULE_ID, FLAG_KEY) ?? []);
+        const manager = this.mapMarkers.dialogs.windows.get("manager:paths");
+        if (manager?.rendered) manager.element.querySelector(".globe-manager").innerHTML = this._managerContent();
         this._refreshPaths();
-    }
-
-    async _saveToScene() {
-        await this.scene.setFlag(MODULE_ID, FLAG_KEY, this.paths);
     }
 
     // ── Path style setting ────────────────────────────────────────────
@@ -278,12 +275,13 @@ export class PathMarker extends Marker {
     showEditDialog(id) {
         const path = this.paths.find(p => p.id === id);
         if (!path) return;
-        new Dialog({
+        let initial;
+        this.mapMarkers.dialogs.open(`path:${id}`, {
             title: game.i18n.localize("ATLAS.dialog.editPath.title"),
             content: this._buildEditForm(path),
             buttons: {
                 delete: {
-                    label: `<span style="color:#ff7070">${game.i18n.localize("ATLAS.dialog.editPath.delete")}</span>`,
+                    label: game.i18n.localize("ATLAS.dialog.editPath.delete"),
                     callback: async () => {
                         await this.deletePath(id);
                     }
@@ -292,19 +290,25 @@ export class PathMarker extends Marker {
                 ok: {
                     label: game.i18n.localize("ATLAS.dialog.editPath.save"),
                     callback: async (html) => {
-                        path.label = html.find('[name="label"]').val().trim() || null;
-                        path.color = html.find('[name="color"]').val() || DEFAULT_COLOR;
-                        path.textColor = html.find('[name="textColor"]').val() || DEFAULT_TEXT_COLOR;
-                        path.haloColor = html.find('[name="haloColor"]').val() || DEFAULT_HALO_COLOR;
-                        path.showDistance = html.find('[name="showDistance"]').prop("checked");
-                        path.showLabel = html.find('[name="showLabel"]').prop("checked");
-                        this._refreshPaths();
-                        await this._saveToScene();
+                        const patch = changedFields(initial, this._readForm(html));
+                        if (Object.keys(patch).length) await this.commitRecord(FLAG_KEY, id, patch);
                     }
                 }
             },
-            default: "ok"
-        }).render(true);
+            default: "ok",
+            render: html => { initial = this._readForm(html); }
+        });
+    }
+
+    _readForm(html) {
+        return {
+            label: html.find('[name="label"]').val().trim() || null,
+            color: html.find('[name="color"]').val() || DEFAULT_COLOR,
+            textColor: html.find('[name="textColor"]').val() || DEFAULT_TEXT_COLOR,
+            haloColor: html.find('[name="haloColor"]').val() || DEFAULT_HALO_COLOR,
+            showLabel: html.find('[name="showLabel"]').prop("checked"),
+            showDistance: html.find('[name="showDistance"]').prop("checked")
+        };
     }
 
     _buildEditForm(path) {
@@ -316,7 +320,7 @@ export class PathMarker extends Marker {
         const showLabel = path.showLabel ?? true;
         const safeLabel = escapeHtml(label);
         return `
-            <form class="globe-dialog-form">
+            <div class="globe-dialog-form">
                 <div class="form-group">
                     <label>${game.i18n.localize("ATLAS.dialog.editPath.label")}</label>
                     <input name="label" type="text" value="${safeLabel}" placeholder="Optional name" autofocus />
@@ -324,15 +328,15 @@ export class PathMarker extends Marker {
                 <div class="form-group color-row">
                     <div class="color-field">
                         <label>${game.i18n.localize("ATLAS.dialog.editPath.color")}</label>
-                        <input name="color" type="color" value="${color}" />
+                        <input name="color" type="color" value="${escapeHtml(color)}" />
                     </div>
                     <div class="color-field">
                         <label>${game.i18n.localize("ATLAS.dialog.editPath.textColor")}</label>
-                        <input name="textColor" type="color" value="${textColor}" />
+                        <input name="textColor" type="color" value="${escapeHtml(textColor)}" />
                     </div>
                     <div class="color-field">
                         <label>${game.i18n.localize("ATLAS.dialog.editPath.haloColor")}</label>
-                        <input name="haloColor" type="color" value="${haloColor}" />
+                        <input name="haloColor" type="color" value="${escapeHtml(haloColor)}" />
                     </div>
                 </div>
                 <div class="form-group checkbox-row">
@@ -343,7 +347,7 @@ export class PathMarker extends Marker {
                     <input name="showDistance" type="checkbox" ${showDistance ? "checked" : ""} />
                     <label>${game.i18n.localize("ATLAS.dialog.editPath.showDistance")}</label>
                 </div>
-            </form>
+            </div>
         `;
     }
 
@@ -351,17 +355,14 @@ export class PathMarker extends Marker {
         const path = this.paths.find(p => p.id === id);
         if (!path) return false;
         if (confirm) {
-            const ok = await confirmDelete(path.label || game.i18n.localize("ATLAS.manager.unnamedPath"));
+            const ok = await confirmDelete(this.mapMarkers.dialogs, `path:${id}`, path.label || game.i18n.localize("ATLAS.manager.unnamedPath"));
             if (!ok) return false;
         }
-        this.paths = this.paths.filter(p => p.id !== id);
-        this._refreshPaths();
-        await this._saveToScene();
-        return true;
+        return this.commitRecord(FLAG_KEY, id, null, "delete");
     }
 
     // ── Manager dialog ────────────────────────────────────────────────
-    showManager() {
+    _managerContent() {
         const rowsHtml = this.paths.length
             ? this.paths.map(p => this._renderManagerRow(p)).join("")
             : `<p class="globe-manager-empty">${game.i18n.localize("ATLAS.manager.noPaths")}</p>`;
@@ -378,15 +379,19 @@ export class PathMarker extends Marker {
                 <tbody>${rowsHtml}</tbody>
             </table>
         ` : rowsHtml;
-        const content = `<div class="globe-manager">${tableHtml}</div>`;
-        const dlg = new Dialog({
+        return tableHtml;
+    }
+
+    showManager() {
+        const content = `<div class="globe-manager">${this._managerContent()}</div>`;
+        this.mapMarkers.dialogs.open("manager:paths", {
             title: game.i18n.localize("ATLAS.manager.pathsTitle"),
             content,
             buttons: { close: { label: game.i18n.localize("ATLAS.manager.close") } },
             default: "close",
-            render: (html) => this._wireManagerActions(html, dlg)
-        }, { width: 560, classes: ["dialog", "globe-manager-dialog"] });
-        dlg.render(true);
+            width: 560,
+            render: (html, dlg) => this._wireManagerActions(html, dlg)
+        });
     }
 
     _renderManagerRow(p) {
@@ -397,14 +402,14 @@ export class PathMarker extends Marker {
         const dist = this._formatDistance(p.totalDistance);
         const pts = p.points.length;
         return `
-            <tr data-id="${p.id}">
+            <tr data-id="${escapeHtml(p.id)}">
                 <td>${swatch} ${name}</td>
                 <td class="coords">${dist}</td>
                 <td class="coords">${pts}</td>
                 <td class="actions">
-                    <button type="button" data-action="pan-to" title="${game.i18n.localize("ATLAS.manager.panTo")}"><i class="fa-solid fa-crosshairs"></i></button>
-                    <button type="button" data-action="edit" title="${game.i18n.localize("ATLAS.contextMenu.edit")}"><i class="fa-solid fa-pen"></i></button>
-                    <button type="button" data-action="delete" title="${game.i18n.localize("ATLAS.contextMenu.delete")}" class="danger"><i class="fa-solid fa-trash"></i></button>
+                    <button type="button" data-atlas-action="pan-to" title="${game.i18n.localize("ATLAS.manager.panTo")}"><i class="fa-solid fa-crosshairs"></i></button>
+                    <button type="button" data-atlas-action="edit" title="${game.i18n.localize("ATLAS.contextMenu.edit")}"><i class="fa-solid fa-pen"></i></button>
+                    <button type="button" data-atlas-action="delete" title="${game.i18n.localize("ATLAS.contextMenu.delete")}" class="danger"><i class="fa-solid fa-trash"></i></button>
                 </td>
             </tr>
         `;
@@ -412,7 +417,7 @@ export class PathMarker extends Marker {
 
     _wireManagerActions(html, dlg) {
         const $html = html.jquery ? html : $(html);
-        $html.on("click", "button[data-action]", async (e) => {
+        $html.on("click", "button[data-atlas-action]", async (e) => {
             e.preventDefault();
             const btn = e.currentTarget;
             const row = btn.closest("tr[data-id]");
@@ -420,7 +425,7 @@ export class PathMarker extends Marker {
             if (!id) return;
             const path = this.paths.find(p => p.id === id);
             if (!path) return;
-            const action = btn.dataset.action;
+            const action = btn.dataset.atlasAction;
             if (action === "pan-to") {
                 const mid = path.points[Math.floor(path.points.length / 2)] ?? path.points[0];
                 if (mid) this.map.flyTo({ center: mid, duration: 800 });

@@ -8,6 +8,16 @@
     "ATLAS.settings.pathStyle.solid": "Solid",
     "ATLAS.settings.pathStyle.dashed": "Dashed",
 
+    "ATLAS.settings.wikiAccess.name": "Wiki Link Access",
+    "ATLAS.settings.wikiAccess.hint": "Who can Alt-click a map location to open PathfinderWiki? Articles may contain spoilers.",
+    "ATLAS.settings.wikiAccess.gm": "GM only",
+    "ATLAS.settings.wikiAccess.trusted": "Trusted Players and above",
+    "ATLAS.settings.wikiAccess.all": "All players",
+    "ATLAS.notification.saveFailed": "Could not save your map changes. Check the connection and try again.",
+    "ATLAS.notification.removed": "This map item has been deleted. Your changes could not be saved.",
+    "ATLAS.notification.journalUnavailable": "Journal entry unavailable.",
+    "ATLAS.notification.popupBlocked": "Your browser blocked the PathfinderWiki tab. Allow pop-ups for this Foundry site.",
+
     "ATLAS.scene.enableGlobe": "Enable Globe Map",
 
     "ATLAS.controls.globeMap": "Globe Map",

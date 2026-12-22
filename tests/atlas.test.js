@@ -1,0 +1,355 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { SceneDialogs } from "../scripts/dialogs.js";
+import { MapMarkers } from "../scripts/markers-on-globe.js";
+import { Wiki, Custom, Path, Note, Token } from "../scripts/markers/index.js";
+import { articleUrl, canOpenWiki } from "../scripts/markers/wiki.js";
+import { openJournal } from "../scripts/utils.js";
+
+let access = "trusted";
+const warnings = [];
+const clone = data => JSON.parse(JSON.stringify(data));
+globalThis.CONST = { USER_ROLES: { TRUSTED: 2 } };
+globalThis.game = {
+    user: { role: 1, isGM: false },
+    settings: { get: () => access },
+    i18n: { localize: key => key, format: (key, args) => key + args.name }
+};
+globalThis.ui = { notifications: { warn: key => warnings.push(key) } };
+globalThis.$ = value => value;
+globalThis.window = new EventTarget();
+globalThis.window.devicePixelRatio = 1;
+
+class TestDialog extends EventTarget {
+    constructor(options) {
+        super();
+        this.options = options;
+        this.element = { on() {}, find: () => ({ each() {}, on() {} }) };
+        this.front = 0;
+    }
+    async render() {
+        await Promise.resolve();
+        this.rendered = true;
+        this.dispatchEvent(new Event("render"));
+    }
+    close() {
+        this.rendered = false;
+        this.dispatchEvent(new Event("close"));
+    }
+    maximize() { this.minimized = false; }
+    bringToFront() { this.front++; }
+    submit(action, form) {
+        return this.options.buttons.find(b => b.action === action).callback({}, { form });
+    }
+}
+globalThis.foundry = { applications: { api: { DialogV2: TestDialog } }, utils: { deepClone: clone } };
+
+test("register world access on init, preserving trusted default", async () => {
+    const hooks = {}, registered = {};
+    globalThis.Hooks = { on() {}, once: (key, fn) => { hooks[key] = fn; } };
+    game.settings.register = (_mod, key, spec) => { registered[key] = spec; };
+    await import("../scripts/module.js");
+    hooks.init();
+    const setting = registered.wikiAccess;
+    assert.equal(setting.scope, "world");
+    assert.equal(setting.restricted, true);
+    assert.equal(setting.default, "trusted");
+    assert.deepEqual(Object.keys(setting.choices), ["gm", "trusted", "all"]);
+    const lang = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
+    for (const key of [setting.name, setting.hint, ...Object.values(setting.choices)]) assert.ok(lang[key]);
+});
+
+test("Wiki policy for ordinary, trusted, assistant and GM roles", () => {
+    for (const [mode, expected] of [["gm", [3, 4]], ["trusted", [2, 3, 4]], ["all", [1, 2, 3, 4]]]) {
+        access = mode;
+        for (const role of [1, 2, 3, 4]) {
+            game.user = { role, isGM: role >= 3 };
+            assert.equal(canOpenWiki(), expected.includes(role));
+        }
+    }
+});
+
+const url = "https://pathfinderwiki.com/wiki/Absalom";
+test("tile links only resolve to real PathfinderWiki article paths", () => {
+    assert.equal(articleUrl(url), url);
+    assert.equal(articleUrl("/wiki/Absalom"), url);
+    for (const link of [undefined, "", "javascript:void(0)", "http://pathfinderwiki.com/wiki/A",
+        "https://pathfinderwiki.com.example.org/wiki/A", "https://other.invalid/wiki/A", "/wiki/", "/api.php"]) {
+        assert.equal(articleUrl(link), null);
+    }
+});
+
+test("one Wiki action per Alt-click, reuses tab, no journal or draw conflict", () => {
+    access = "all";
+    game.user = { role: 1, isGM: false };
+    const tabs = [];
+    window.open = () => {
+        const tab = { focus() { this.focused = true; }, location: { replace: href => { tab.url = href; } } };
+        tabs.push(tab);
+        return tab;
+    };
+    const mm = Object.create(MapMarkers.prototype);
+    mm.wiki = new Wiki(mm);
+    let notes = 0, drawings = 0, drawing = false;
+    mm.markers = [{ layerIDs: ["note"], onClick: () => notes++, consumesClicks: () => drawing,
+        onConsumedClick: () => drawings++ }, mm.wiki];
+    mm.map = { queryRenderedFeatures: () => ["location-icons", "location-labels", "note", "note"]
+        .map(id => ({ layer: { id }, properties: { link: url } })) };
+    const click = altKey => mm._onMapClick({ point: {}, originalEvent: { altKey } });
+    click(true);
+    assert.equal(tabs.length, 1);
+    assert.equal(tabs[0].url, url);
+    assert.equal(tabs[0].opener, null);
+    assert.equal(tabs[0].focused, undefined);
+    click(true);
+    assert.equal(tabs[0].focused, true);
+    assert.equal(notes, 0);
+    tabs[0].closed = true;
+    click(true);
+    assert.equal(tabs.length, 2);
+    click(false);
+    assert.equal(notes, 1);
+    drawing = true;
+    click(true);
+    assert.equal(drawings, 1);
+    assert.equal(tabs[1].focused, undefined);
+    drawing = false;
+    access = "gm";
+    click(true);
+    assert.equal(tabs[1].focused, undefined);
+});
+
+test("Wiki cursor responds to Alt release, policy changes and teardown", () => {
+    const style = {};
+    const wiki = new Wiki({ map: { getCanvas: () => ({ style }) } });
+    wiki.addMapListeners();
+    access = "all";
+    wiki.onMouseMove({ originalEvent: { altKey: true } }, [{ properties: { link: url } }]);
+    assert.equal(style.cursor, "pointer");
+    access = "gm";
+    wiki.refreshHover();
+    assert.equal(style.cursor, "");
+    access = "all";
+    wiki.refreshHover();
+    window.dispatchEvent(Object.assign(new Event("keyup"), { key: "Alt" }));
+    assert.equal(style.cursor, "");
+    wiki.destroy();
+    window.dispatchEvent(Object.assign(new Event("keydown"), { key: "Alt" }));
+    assert.equal(style.cursor, "");
+});
+
+test("manager, new marker and per-document scale dialogs have stable independent keys", async () => {
+    const dialogs = new SceneDialogs();
+    const item = { getFlag: () => 1 };
+    const mm = { dialogs, scene: { notes: new Map([["x", item]]), tokens: new Map([["x", item]]) } };
+    const custom = Object.assign(Object.create(Custom.prototype), { mapMarkers: mm, data: [] });
+    const path = Object.assign(Object.create(Path.prototype), { mapMarkers: mm, paths: [] });
+    const note = Object.assign(Object.create(Note.prototype), { mapMarkers: mm });
+    const token = Object.assign(Object.create(Token.prototype), { mapMarkers: mm });
+    for (let n = 0; n < 2; n++) {
+        custom.showManager();
+        path.showManager();
+        custom.showCreateDialog({ lng: n, lat: n });
+        note.showScaleDialog("x");
+        token.showScaleDialog("x");
+    }
+    assert.equal(dialogs.windows.size, 5);
+    await Promise.resolve();
+    const first = dialogs.windows.get("marker:new");
+    first.minimized = true;
+    first.element.draft = "keep";
+    custom.showCreateDialog({});
+    assert.equal(first.front, 1);
+    assert.equal(first.minimized, false);
+    assert.equal(first.element.draft, "keep");
+    first.close();
+    custom.showCreateDialog({});
+    assert.notEqual(dialogs.windows.get("marker:new"), first);
+    dialogs.closeAll();
+    await Promise.resolve();
+    assert.equal(dialogs.windows.size, 0);
+});
+
+test("closing the scene cancels outstanding confirmations", async () => {
+    const dialogs = new SceneDialogs();
+    const answer = dialogs.confirm("delete:1", "Delete", "Sure?");
+    await Promise.resolve();
+    assert.equal(await dialogs.confirm("delete:1", "Delete", "Sure?"), false);
+    dialogs.closeAll();
+    assert.equal(await answer, false);
+});
+
+function fixture(Type) {
+    game.user = { role: 4, isGM: true };
+    const scene = {
+        rows: [{ id: "1", label: "Old", color: "#112233", lng: 1, lat: 1, points: [[1, 2], [3, 4]] }],
+        getFlag() { return this.rows; },
+        async setFlag(_mod, _key, rows) { await Promise.resolve(); this.rows = clone(rows); }
+    };
+    const dialogs = new SceneDialogs();
+    const marker = Object.assign(Object.create(Type.prototype), {
+        mapMarkers: { dialogs, scene }, dragging: {}, _refreshFeatures() {}, _refreshPaths() {},
+        _wireDialog() {}, _readForm: form => ({ label: form.label ?? "Old", color: form.color ?? "#112233" })
+    });
+    return { marker, scene, dialogs };
+}
+
+for (const [Type, key] of [[Path, "path"], [Custom, "marker"]]) {
+    test(key + " editor preserves synced coordinates, new records and untouched fields", async () => {
+        const { marker, scene, dialogs } = fixture(Type);
+        await marker.loadFromScene();
+        marker.showEditDialog("1");
+        await Promise.resolve();
+        const editor = dialogs.windows.get(key + ":1");
+        marker.showEditDialog("1");
+        assert.equal(editor.front, 1);
+        scene.rows[0].color = "#ffffff";
+        scene.rows[0].lng = 50;
+        scene.rows.push({ ...scene.rows[0], id: "2" });
+        await marker.loadFromScene();
+        marker.showEditDialog("2");
+        assert.equal(dialogs.windows.size, 2);
+        await editor.submit("ok", { label: "Edited" });
+        assert.equal(scene.rows.length, 2);
+        assert.equal(scene.rows[0].label, "Edited");
+        assert.equal(scene.rows[0].lng, 50);
+        assert.equal(scene.rows[0].color, "#ffffff");
+        assert.equal(scene.rows[1].label, "Old");
+        dialogs.closeAll();
+    });
+}
+
+test("queued updates preserve nearby edits, deletion wins over stale editors", async () => {
+    const { marker, scene } = fixture(Path);
+    await Promise.all([marker.commitRecord("paths", "1", { label: "New" }),
+        marker.commitRecord("paths", "1", { color: "#123456" })]);
+    assert.equal(scene.rows[0].label, "New");
+    assert.equal(scene.rows[0].color, "#123456");
+    await marker.commitRecord("paths", "1", null, "delete");
+    assert.equal(await marker.commitRecord("paths", "1", { label: "Stale" }), false);
+    assert.equal(warnings.at(-1), "ATLAS.notification.removed");
+    assert.deepEqual(scene.rows, []);
+});
+
+test("permissions prevent drawing or opening inaccessible notes and remove labels on revocation", () => {
+    game.user = { role: 1, isGM: false };
+    let allowed = false, opens = 0;
+    const entry = { testUserPermission: () => allowed, sheet: { render: () => opens++ } };
+    const item = { id: "n", parent: { id: "s" }, entry, label: "Hidden", x: 1, y: 1 };
+    const hooks = {};
+    const note = Object.assign(Object.create(Note.prototype), {
+        ids: new Set(), labels: [], features: [], scalableLabels: [], scalableFeatures: [],
+        _createImage() {}, mapMarkers: { scene: { id: "s", notes: new Map([["n", item]]) },
+            map: { getSource() {} }, sceneToLngLat: () => ({ lng: 1, lat: 2 }),
+            addFoundryHook: (key, fn) => { hooks[key] = fn; } }
+    });
+    note.addFoundryHooks();
+    const update = () => note.updateMarker({ id: "n", item });
+    note.updateAll = update;
+    update();
+    note.onClick({}, item);
+    openJournal(entry);
+    assert.equal(opens, 0);
+    assert.equal(note.ids.size, 0);
+    allowed = true;
+    update();
+    assert.equal(note.scalableLabels.length, 1);
+    note.onClick({}, item);
+    assert.equal(opens, 1);
+    allowed = false;
+    hooks.updateJournalEntry();
+    assert.equal(note.scalableLabels.length, 0);
+    assert.equal(note.scalableFeatures.length, 0);
+    allowed = true;
+    item.pageId = "secret";
+    item.page = { testUserPermission: () => false };
+    assert.equal(note._itemVisible({ item }), false);
+    item.page = entry;
+    item.object = { isVisible: false };
+    assert.equal(note._itemVisible({ item }), false);
+    game.user.isGM = true;
+    assert.equal(note._itemVisible({ item }), true);
+});
+
+test("create, drag and delete preserve other synchronized marker changes", async () => {
+    const { marker, scene } = fixture(Custom);
+    await marker.commitRecord("custom-markers", "2", { id: "2", lng: 1, lat: 1 }, "create");
+    await marker.loadFromScene();
+    marker.dragging = { id: "2", active: true, position: { lng: 30, lat: 60 } };
+    scene.rows[1].label = "Updated elsewhere";
+    await marker.loadFromScene();
+    const canvas = { style: {} };
+    marker.mapMarkers.map = { dragPan: { enable() {} }, getCanvas: () => canvas };
+    marker.onRelease();
+    await marker._write;
+    assert.deepEqual(scene.rows[1], { id: "2", lng: 30, lat: 60, label: "Updated elsewhere" });
+    await marker.deleteMarker("2", { confirm: false });
+    assert.equal(scene.rows.length, 1);
+    assert.equal(scene.rows[0].id, "1");
+});
+
+test("cancelled and confirmed delete actions resolve independently", async () => {
+    const { marker, scene, dialogs } = fixture(Path);
+    await marker.loadFromScene();
+    const first = marker.deletePath("1");
+    await Promise.resolve();
+    const cancel = dialogs.windows.get("delete:path:1");
+    cancel.close();
+    assert.equal(await first, false);
+    assert.equal(scene.rows.length, 1);
+    const second = marker.deletePath("1");
+    await Promise.resolve();
+    const dialog = dialogs.windows.get("delete:path:1");
+    dialog.submit("yes", {});
+    dialog.close();
+    assert.equal(await second, true);
+    assert.deepEqual(scene.rows, []);
+});
+
+test("path drawing suppresses dragging and a single topmost object owns a drag", () => {
+    const mm = Object.create(MapMarkers.prototype);
+    const custom = Object.create(Custom.prototype);
+    const path = Object.create(Path.prototype);
+    const token = Object.create(Token.prototype);
+    mm.markers = [token, path, custom];
+    mm._featuresAt = () => ({ [custom.iconImgLayerID]: [{ properties: { id: "marker" } }],
+        [token.layerID]: [{ properties: { id: "token" } }] });
+    const grabbed = [];
+    for (const m of [custom, token]) {
+        m.onGrab = (_, props) => { grabbed.push(props.id); m.dragging = props; };
+        m.onRelease = () => { grabbed.push("released"); };
+    }
+    const event = { originalEvent: { button: 0 } };
+    path.isDrawingMode = true;
+    mm._onMouseDown(event);
+    assert.deepEqual(grabbed, []);
+    path.isDrawingMode = false;
+    mm._onMouseDown(event);
+    mm._onMouseUp(event);
+    assert.deepEqual(grabbed, ["marker", "released"]);
+});
+
+test("a map that finishes loading after teardown cannot attach to the next scene", async () => {
+    const hooks = {}, mod = {};
+    globalThis.Hooks = { on: (key, fn) => { hooks[key] = fn; }, once() {} };
+    globalThis.location = { protocol: "https:", host: "example.org" };
+    globalThis.document = { createElement: () => ({}), body: { appendChild() {} }, getElementById() {} };
+    game.modules = { get: () => mod };
+    ui.controls = { render() {} };
+    let loaded, removed = 0;
+    globalThis.maplibregl = { addProtocol() {}, Map: class {
+        keyboard = { disable() {} };
+        dragRotate = { disable() {} };
+        on() {}
+        once(event, callback) { if (event === "style.load") loaded = callback; }
+        remove() { removed++; }
+    } };
+    await import("../scripts/module.js?teardown");
+    const canvas = { scene: { getFlag: () => true } };
+    hooks.canvasReady(canvas);
+    hooks.canvasTearDown();
+    assert.equal(removed, 1);
+    loaded();
+    assert.equal(mod.mapMarkers, null);
+});

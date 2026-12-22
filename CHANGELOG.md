@@ -2,6 +2,23 @@
 
 All notable changes to Atlas Overlay are documented here.
 
+## 0.2.3
+
+- Added a world setting for PathfinderWiki links. Trusted Players and above
+  retain access by default. A single Alt-click selects at most one article.
+- Migrated Atlas dialogs to DialogV2. Reopening an editor preserves its draft.
+  Managers update in place. Switching scenes closes their dialogs.
+- Marker and path editors merge changed fields into the latest scene flags.
+  Deleted records stay deleted and local updates are queued per collection.
+- Checked journal entry and page access before drawing notes and their labels.
+  Permission changes refresh the overlay. Custom marker links respect journal access.
+- Kept the existing MVT map format and scene data. No migration is required.
+
+## 0.2.2
+
+- Split custom marker icons into raster and SDF layers and aligned hit testing
+  with their display order.
+
 ## 0.2.1
 
 Bug-fix and reliability release.

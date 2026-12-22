@@ -1,3 +1,4 @@
+import { SceneDialogs } from "./dialogs.js";
 import * as Marker from "./markers/index.js";
 
 export class MapMarkers {
@@ -24,13 +25,15 @@ export class MapMarkers {
         // Order matters for event dispatch — first marker whose onContextMenu returns true wins.
         // Path must come before Custom: CustomMarker's RMB falls through to a "create marker"
         // dialog on empty space, which would otherwise eat all right-clicks on paths.
+        this.dialogs = new SceneDialogs();
+        this.wiki = new Marker.Wiki(this);
         this.markers = [
             new Marker.Token(this),
             new Marker.Note(this),
             new Marker.Ping(this),
-            new Marker.Wiki(this),
             new Marker.Path(this),
             new Marker.Custom(this),
+            this.wiki,
         ];
 
         this._addMapListeners();
@@ -40,6 +43,7 @@ export class MapMarkers {
     }
 
     destroy() {
+        this.dialogs.closeAll();
         if (this._moveRAF != null) { cancelAnimationFrame(this._moveRAF); this._moveRAF = null; }
         if (this._foundryCanvasEl) {
             this._foundryCanvasEl.style.pointerEvents = this._foundryCanvasOriginalPE ?? "";
@@ -124,10 +128,11 @@ export class MapMarkers {
             if (m.consumesClicks?.()) { m.onConsumedClick?.(event); return; }
         }
         const grouped = this._featuresAt(event.point);
+        if (this.wiki.handleClick(event, this._collectFor(this.wiki, grouped))) return;
         for (const m of this.markers) {
-            const feats = this._collectFor(m, grouped);
-            if (feats.length) feats.forEach(f => m.onClick?.(event, f.properties));
-            else m.onClick?.(event);
+            // A document can be hit twice via its icon and its label.
+            const first = this._collectFor(m, grouped)[0];
+            if (first) m.onClick(event, first.properties);
         }
     }
 
@@ -158,25 +163,27 @@ export class MapMarkers {
 
     _onMouseDown(event) {
         this._flushMove();
+        if (this.isPathDrawing || event.originalEvent?.button !== 0) return;
         const grouped = this._featuresAt(event.point);
-        for (const m of this.markers) {
-            const feats = this._collectFor(m, grouped);
-            if (feats.length) feats.forEach(f => m.onGrab?.(event, f.properties));
-            else m.onGrab?.(event);
+        // Only one object can own a drag. Prefer the visible, topmost layer.
+        for (const m of [...this.markers].reverse()) {
+            const first = this._collectFor(m, grouped)[0];
+            if (!first) continue;
+            m.onGrab(event, first.properties);
+            if (m.dragging?.id || m instanceof Marker.Custom) break;
         }
     }
 
     _onMouseUp(event) {
         this._flushMove();
-        const grouped = this._featuresAt(event.point);
+        if (this.isPathDrawing) return;
         for (const m of this.markers) {
-            const feats = this._collectFor(m, grouped);
-            if (feats.length) feats.forEach(f => m.onRelease?.(event, f.properties));
-            else m.onRelease?.(event);
+            if (m.dragging?.id) m.onRelease(event);
         }
     }
 
     _onMouseLeave(event) {
+        this._pendingMove = null;
         for (const m of this.markers) m.onLeaveMap?.(event);
     }
 
@@ -227,8 +234,8 @@ export class MapMarkers {
     async _loadPersisted() {
         const custom = this.markers.find(m => m instanceof Marker.Custom);
         const path = this.markers.find(m => m instanceof Marker.Path);
-        await custom?.loadFromScene?.();
         path?.loadFromScene?.();
+        await custom?.loadFromScene?.();
     }
 
     // ── Exposed API ───────────────────────────────────────────────────

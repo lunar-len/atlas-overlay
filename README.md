@@ -7,7 +7,7 @@ paths, and ping locations for the whole party to see.
 Ships with the Pathfinder Wiki Golarion tileset by default; any other PMTiles
 file can be configured per-world.
 
-> ⚠️ **Pre-release (v0.2.0).** Schema and behavior may change between versions.
+> ⚠️ **Pre-release (v0.2.3).** Schema and behavior may change between versions.
 > Custom scenes should be backed up before upgrading.
 
 ---
@@ -26,12 +26,17 @@ file can be configured per-world.
   Alt = alert ping, Shift = pull camera (GM).
 - **Manager dialogs** — list, pan to, edit, or delete every marker / path
   on the current scene from a single GM-only panel.
-- **Wiki-links** — Alt-click any built-in point of interest (city, region,
-  nation, geographic feature, …) to open its PathfinderWiki article in a
-  new tab. Available to Trusted Players and above; the cursor turns into
-  a pointer on Alt-hover to signal which features are clickable.
+- **Wiki links** - Alt-click a location with a PathfinderWiki article to open
+  it. The GM can set **Module Settings → Atlas Overlay → Wiki Link Access**
+  to **GM only**, **Trusted Players and above** (default), or **All players**.
+  The setting takes effect without a reload. The same article reuses its tab
+  when the browser permits it. Custom tiles must link to HTTPS articles on
+  pathfinderwiki.com under /wiki/.
+- **Window management** - reopening a manager, draft, or editor brings the
+  existing window to the front. Different items can be edited side by side.
+  Changing scenes closes Atlas dialogs, so save edits before switching.
 - **Scene token & note mirroring** — every token placed on the underlying
-  Foundry scene, and every journal pin (note), is automatically reflected
+  Foundry scene, and each accessible journal pin (note), is automatically reflected
   as a marker on the globe and stays in sync with the source (create,
   move, update, delete). Clicking a mirrored note opens the linked Journal
   Entry if the user has at least Limited permission on it.
@@ -86,7 +91,7 @@ https://github.com/lunar-len/atlas-overlay/releases/latest/download/module.json
 | Long-press 500 ms | Empty space | Ping (broadcast to all players) |
 | Long-press + Alt | Empty space | Alert ping |
 | Long-press + Shift | Empty space | Pull camera (GM) |
-| Alt + click | On a bundled PathfinderWiki POI | Open the wiki page in a new tab (Trusted Player+) |
+| Alt + click | On a bundled PathfinderWiki POI | Open the article if allowed by Wiki Link Access |
 | Right-click | Empty space (GM) | New marker dialog |
 | Right-click | On a custom marker (GM) | Edit / Delete / Open Journal |
 | Right-click | On a path (GM) | Edit Path / Delete |
@@ -142,15 +147,20 @@ either:
 - Paste a path manually in the form
   `pmtiles:///modules/your-module/path/to/file.pmtiles`.
 
-### Updating the bundled Golarion map
+### Map compatibility in 0.2.3
 
-The shipped `.pmtiles` file is a snapshot of the
-[PathfinderWiki mapping project](https://github.com/pf-wikis/mapping). To pull
-a fresher build, download the canonical version into the same path (one line):
+This build uses a single PMTiles v3 archive with MVT tiles and the bundled
+Golarion layer definitions. Keep a working copy when experimenting with a new
+source. The [PathfinderWiki mapping project](https://github.com/pf-wikis/mapping)
+also produces split MLT archives, which this version cannot load.
 
-```bash
-curl -L https://map.pathfinderwiki.com/golarion.pmtiles -o lib/pathfinder-wiki-maps/data/golarion.pmtiles
-```
+### Development checks
+
+With Node.js 20.15 or later, run `npm test`. These tests use lightweight
+Foundry and MapLibre substitutes. For a live check, open an enabled scene
+as GM and player in separate sessions, change Wiki Link Access, revoke a
+journal permission, and edit a path while another item changes. Confirm
+that pins disappear after revocation and that both edits persist on reload.
 
 ---
 

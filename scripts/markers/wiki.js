@@ -1,9 +1,46 @@
 import { Marker } from "./marker.js";
+import { MODULE_ID } from "../constants.js";
+
+export function canOpenWiki() {
+    if (game.user.isGM) return true;
+    const access = game.settings.get(MODULE_ID, "wikiAccess");
+    return access === "all" || (access === "trusted" && game.user.role >= CONST.USER_ROLES.TRUSTED);
+}
+
+// Only allow article URLs. Tile properties can come from a third-party archive.
+export function articleUrl(link) {
+    if (typeof link !== "string" || !link.trim()) return null;
+    try {
+        const url = new URL(link, "https://pathfinderwiki.com");
+        if (url.origin !== "https://pathfinderwiki.com" || url.username || url.password) return null;
+        return url.pathname.startsWith("/wiki/") && url.pathname.length > 6 ? url.href : null;
+    } catch { return null; }
+}
+
+// Keep handles across scene changes. Never give a foreign page access to Foundry.
+const tabs = new Map();
+function showArticle(url) {
+    for (const [key, tab] of tabs) if (tab.closed) tabs.delete(key);
+    const existing = tabs.get(url);
+    if (existing) {
+        existing.focus();
+        return;
+    }
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) {
+        ui.notifications.warn(game.i18n.localize("ATLAS.notification.popupBlocked"));
+        return;
+    }
+    tab.opener = null;
+    tab.location.replace(url);
+    tabs.set(url, tab);
+}
 
 export class WikiLinkMarker extends Marker {
     reset() {
-        super.reset();
         this._hovering = false;
+        this._overLink = false;
+        this._alt = false;
     }
 
     get layerIDs() {
@@ -15,26 +52,52 @@ export class WikiLinkMarker extends Marker {
         ];
     }
 
-    onClick(event, properties) {
-        if (game.user.role < 2) return;
-        if (!event?.originalEvent?.altKey) return;
-        if (!properties?.link) return;
-        window.open(properties.link, "_blank");
+    addMapListeners() {
+        this._controller = new AbortController();
+        const options = { signal: this._controller.signal };
+        const key = e => {
+            if (e.key !== "Alt") return;
+            this._alt = e.type === "keydown";
+            this.refreshHover();
+        };
+        window.addEventListener("keydown", key, options);
+        window.addEventListener("keyup", key, options);
+        window.addEventListener("blur", () => this.onLeaveMap(), options);
     }
 
-    onMouseMove(event, markerFeatures) {
-        if (game.user.role < 2) return;
-        const alt = event?.originalEvent?.altKey;
-        const hasLink = markerFeatures.some(f => f.properties.link);
-        if (alt && hasLink) this._setHover(true);
-        else this._setHover(false);
+    destroy() {
+        this._controller?.abort();
+        super.destroy();
     }
 
-    onLeaveMap() { this._setHover(false); }
+    // Consume a single Alt-click even when both label and icon are hit.
+    handleClick(event, features) {
+        if (!event.originalEvent?.altKey || !canOpenWiki()) return false;
+        for (const feature of features) {
+            const url = articleUrl(feature.properties?.link);
+            if (!url) continue;
+            showArticle(url);
+            return true;
+        }
+        return false;
+    }
 
-    _setHover(active) {
-        if (active === this._hovering) return;
-        this._hovering = active;
-        this.map.getCanvas().style.cursor = active ? "pointer" : "";
+    onMouseMove(event, features) {
+        this._alt = event.originalEvent?.altKey;
+        this._overLink = features.some(f => articleUrl(f.properties?.link));
+        this.refreshHover();
+    }
+
+    onLeaveMap() {
+        this._alt = this._overLink = false;
+        this.refreshHover();
+    }
+
+    refreshHover() {
+        const active = this._alt && this._overLink && !this.mapMarkers.isPathDrawing && canOpenWiki();
+        const style = this.map.getCanvas().style;
+        if (active && style.cursor !== "grabbing") style.cursor = "pointer";
+        else if (this._hovering && style.cursor === "pointer") style.cursor = "";
+        this._hovering = !!active;
     }
 }
