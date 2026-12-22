@@ -1,4 +1,5 @@
 import { Marker } from "./marker.js";
+import { escapeHtml } from "../utils.js";
 import { MODULE_ID } from "../constants.js";
 
 export function canOpenWiki() {
@@ -17,27 +18,16 @@ export function articleUrl(link) {
     } catch { return null; }
 }
 
+// The Foundry desktop app never opens a second window. It passes the address to
+// the system browser and returns null, so a blank tab reserved there is lost.
+const inDesktopApp = () => /\bElectron\//.test(globalThis.navigator?.userAgent ?? "");
+
 // Keep handles across scene changes. Never give a foreign page access to Foundry.
 const tabs = new Map();
-function reserveTab() {
-    const tab = window.open("about:blank", "_blank");
+function openTab(url) {
+    const tab = window.open(url, "_blank");
     if (tab) tab.opener = null;
-    else ui.notifications.warn(game.i18n.localize("ATLAS.notification.popupBlocked"));
     return tab;
-}
-
-function showArticle(url, reserved) {
-    for (const [key, tab] of tabs) if (tab.closed) tabs.delete(key);
-    const existing = tabs.get(url);
-    if (existing) {
-        reserved?.close();
-        existing.focus();
-        return;
-    }
-    const tab = reserved ?? reserveTab();
-    if (!tab || tab.closed) return;
-    tab.location.replace(url);
-    tabs.set(url, tab);
 }
 
 export class WikiLinkMarker extends Marker {
@@ -73,7 +63,7 @@ export class WikiLinkMarker extends Marker {
 
     destroy() {
         this._controller?.abort();
-        for (const tab of this._pending.values()) tab.close();
+        for (const tab of this._pending.values()) tab?.close();
         this._pending.clear();
         super.destroy();
     }
@@ -82,21 +72,47 @@ export class WikiLinkMarker extends Marker {
         return !!this.mapMarkers.lookup && Number.isSafeInteger(fid) && fid >= 0;
     }
 
+    _showArticle(url, reserved) {
+        if (inDesktopApp()) return void openTab(url);
+        for (const [key, tab] of tabs) if (tab.closed) tabs.delete(key);
+        const existing = tabs.get(url);
+        if (existing) {
+            reserved?.close();
+            return existing.focus();
+        }
+        if (reserved?.closed) return;
+        reserved?.location.replace(url);
+        const tab = reserved ?? openTab(url);
+        if (tab) tabs.set(url, tab);
+        else this._offerLink(url);
+    }
+
+    // A click on a real link is never treated as a pop-up.
+    _offerLink(url) {
+        this.mapMarkers.dialogs.open("wiki:" + url, {
+            title: game.i18n.localize("ATLAS.dialog.wikiLink.title"),
+            content: `<p>${game.i18n.localize("ATLAS.dialog.wikiLink.body")}</p>
+                <p><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a></p>`,
+            buttons: { close: { label: game.i18n.localize("ATLAS.manager.close") } },
+            default: "close"
+        });
+    }
+
     async _openById(fid) {
-        if (this._articles.has(fid)) return showArticle(this._articles.get(fid));
-        if (this._pending.has(fid)) return this._pending.get(fid).focus();
-        // Open during the user gesture, before the asynchronous lookup.
-        const tab = reserveTab();
-        if (!tab) return;
+        if (this._articles.has(fid)) return this._showArticle(this._articles.get(fid));
+        if (this._pending.has(fid)) return this._pending.get(fid)?.focus();
+        // Browsers only allow a new tab during the user gesture, before the
+        // asynchronous lookup. If they refuse, the lookup ends in a link instead.
+        const tab = inDesktopApp() ? null : openTab("about:blank");
         this._pending.set(fid, tab);
         try {
             const url = articleUrl(await this.mapMarkers.lookup(fid));
-            if (!this.mapMarkers || !canOpenWiki()) return tab.close();
+            if (!this.mapMarkers || !canOpenWiki()) return tab?.close();
             if (!url) throw Error("No PathfinderWiki article for " + fid);
             this._articles.set(fid, url);
-            showArticle(url, tab);
+            this._showArticle(url, tab);
         } catch (error) {
-            tab.close();
+            tab?.close();
             if (this.mapMarkers) ui.notifications.warn(game.i18n.localize("ATLAS.notification.articleError"));
         } finally {
             this._pending.delete(fid);
@@ -108,7 +124,7 @@ export class WikiLinkMarker extends Marker {
         if (!event.originalEvent?.altKey || !canOpenWiki()) return false;
         for (const feature of features) {
             const url = articleUrl(feature.properties?.link);
-            if (url) showArticle(url);
+            if (url) this._showArticle(url);
             else if (this._hasId(feature.properties?.fid)) this._openById(feature.properties.fid);
             else continue;
             return true;

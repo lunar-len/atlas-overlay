@@ -5,6 +5,7 @@ import { SceneDialogs } from "../scripts/dialogs.js";
 import { MapMarkers } from "../scripts/markers-on-globe.js";
 import { Wiki, Custom, Path, Note, Token } from "../scripts/markers/index.js";
 import { articleUrl, canOpenWiki } from "../scripts/markers/wiki.js";
+import * as markerModule from "../scripts/markers/marker.js";
 import { openJournal } from "../scripts/utils.js";
 
 let access = "trusted";
@@ -103,8 +104,8 @@ test("one Wiki action per Alt-click, reuses tab, no journal or draw conflict", (
     access = "all";
     game.user = { role: 1, isGM: false };
     const tabs = [];
-    window.open = () => {
-        const tab = { focus() { this.focused = true; }, location: { replace: href => { tab.url = href; } } };
+    window.open = href => {
+        const tab = { url: href, focus() { this.focused = true; } };
         tabs.push(tab);
         return tab;
     };
@@ -202,7 +203,7 @@ test("closing the scene cancels outstanding confirmations", async () => {
 function fixture(Type) {
     game.user = { role: 4, isGM: true };
     const scene = {
-        rows: [{ id: "1", label: "Old", color: "#112233", lng: 1, lat: 1, points: [[1, 2], [3, 4]] }],
+        rows: [{ id: "1", label: "Old", color: "#112233", lng: 1, lat: 1, points: [[1, 2], [3, 4]], totalDistance: 314 }],
         getFlag() { return this.rows; },
         async setFlag(_mod, _key, rows) { await Promise.resolve(); this.rows = clone(rows); }
     };
@@ -498,4 +499,135 @@ test("reuses a pending Wiki tab for a numeric fid, including zero", async () => 
     assert.equal(tabs[0].url, "https://pathfinderwiki.com/wiki/Test0");
     assert.equal(tabs[0].focused, true);
     wiki.destroy();
+});
+
+// Alt-click on a feature that carries a direct link or a numeric article id.
+function wikiClick({ open, agent, lookup, properties }) {
+    access = "all";
+    game.user = { role: 4, isGM: true };
+    const opened = [], saved = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", { value: { userAgent: agent ?? "Chrome/159.0.0.0" }, configurable: true });
+    window.open = (href, target) => { opened.push([href, target]); return open(href); };
+    const wiki = new Wiki({ lookup, dialogs: new SceneDialogs() });
+    wiki.handleClick({ originalEvent: { altKey: true } }, [{ properties }]);
+    return { wiki, opened, restore: () => Object.defineProperty(globalThis, "navigator", saved) };
+}
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const desktopApp = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) FoundryVirtualTabletop/14.371.0 Chrome/146.0.0.0 Electron/41.0.0 Safari/537.36";
+
+test("the Foundry desktop app receives the article address, never a blank tab", async () => {
+    // The app denies every window and hands web addresses to the system browser.
+    warnings.length = 0;
+    const article = "https://pathfinderwiki.com/wiki/Oppara";
+    for (const setup of [{ properties: { link: article } },
+        { properties: { fid: 7 }, lookup: async () => article }]) {
+        const { wiki, opened, restore } = wikiClick({ ...setup, agent: desktopApp, open: () => null });
+        try {
+            await settle();
+            assert.deepEqual(opened, [[article, "_blank"]]);
+            assert.equal(wiki.mapMarkers.dialogs.windows.size, 0);
+            assert.deepEqual(warnings, []);
+            // A second click opens the article again: there is no tab to focus.
+            wiki.handleClick({ originalEvent: { altKey: true } }, [{ properties: setup.properties }]);
+            assert.equal(opened.length, 2);
+        } finally { restore(); }
+    }
+});
+
+test("a blocked tab turns into a dialog with an ordinary link", async () => {
+    const article = "https://pathfinderwiki.com/wiki/Taldor_%26_Friends?a=1&b=%22";
+    for (const setup of [{ properties: { link: article } },
+        { properties: { fid: 8 }, lookup: async () => article }]) {
+        const { wiki, restore } = wikiClick({ ...setup, open: () => null });
+        try {
+            await settle();
+            const [dialog] = wiki.mapMarkers.dialogs.windows.values();
+            assert.match(dialog.options.content, /<a href="https:\/\/pathfinderwiki\.com\/wiki\/Taldor_%26_Friends\?a=1&amp;b=%22" target="_blank" rel="noopener noreferrer">/);
+            wiki.mapMarkers.dialogs.closeAll();
+        } finally { restore(); }
+    }
+    const lang = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
+    for (const key of ["ATLAS.dialog.wikiLink.title", "ATLAS.dialog.wikiLink.body"]) assert.ok(lang[key]);
+});
+
+for (const [Type, kind] of [[Custom, "markers"], [Path, "paths"]]) {
+    test(kind + " manager stays open after panning, editing and deleting", async () => {
+        const { marker, dialogs } = fixture(Type);
+        const flights = [];
+        marker.mapMarkers.map = { flyTo: options => flights.push(options),
+            getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, right: 1600, top: 0, bottom: 900 }) }) };
+        await marker.loadFromScene();
+        marker.showManager();
+        await Promise.resolve();
+        const manager = dialogs.windows.get("manager:" + kind);
+        let click;
+        const list = {};
+        manager.element = { on: (_event, _selector, fn) => { click = fn; }, find: () => ({ html() {} }),
+            querySelector: () => list, getBoundingClientRect: () => ({ left: 300, right: 860, top: 200, bottom: 700 }) };
+        marker._wireManagerActions(manager.element, manager);
+        const press = action => click({ preventDefault() {},
+            currentTarget: { dataset: { atlasAction: action }, closest: () => ({ dataset: { id: "1" }, remove() {} }) } });
+        await press("pan-to");
+        assert.equal(manager.rendered, true);
+        // The manager covers the middle, so the target goes to the wider free side.
+        assert.deepEqual(flights[0].offset, [(860 + 1600) / 2 - 800, 0]);
+        await press("edit");
+        assert.equal(manager.rendered, true);
+        assert.ok(dialogs.windows.get((Type === Path ? "path" : "marker") + ":1"));
+        const removal = press("delete");
+        await settle();
+        const question = [...dialogs.windows].find(([key]) => key.startsWith("delete:"))[1];
+        question.submit("yes", {});
+        await removal;
+        await marker.loadFromScene();
+        assert.equal(manager.rendered, true);
+        assert.match(list.innerHTML, /globe-manager-empty/);
+        dialogs.closeAll();
+    });
+}
+
+test("panning keeps the target centered when the manager does not cover it", () => {
+    let flight;
+    const marker = Object.assign(Object.create(Custom.prototype), { mapMarkers: { map: { flyTo: o => { flight = o; },
+        getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, right: 1600, top: 0, bottom: 900 }) }) } } });
+    const at = (left, right, top, bottom) => ({ element: { getBoundingClientRect: () => ({ left, right, top, bottom }) } });
+    marker.panBeside(at(20, 560, 100, 600), [1, 2]);
+    assert.deepEqual(flight, { center: [1, 2], offset: [0, 0], duration: 800 });
+    marker.panBeside(at(900, 1500, 100, 600), [1, 2]);
+    assert.deepEqual(flight.offset, [0, 0]);
+    marker.panBeside(at(700, 1400, 100, 600), [1, 2]);
+    assert.deepEqual(flight.offset, [350 - 800, 0]);
+    marker.panBeside(at(50, 1550, 100, 600), [1, 2]);
+    assert.deepEqual(flight.offset, [0, 0], "a small screen leaves no useful side");
+});
+
+test("marker, path, pin and token labels hide instead of overlapping", () => {
+    game.user = { role: 4, isGM: true };
+    const get = game.settings.get;
+    game.settings.get = () => "solid";
+    const layers = new Map(), sources = new Map();
+    const map = { hasImage: () => true, getLayer: id => layers.get(id), getSource: id => sources.get(id),
+        addLayer: layer => layers.set(layer.id, layer), addSource: id => sources.set(id, { setData(data) { this.data = data; } }) };
+    const make = Type => Object.assign(Object.create(Type.prototype), { mapMarkers: { map } });
+    try {
+        make(Token)._createSourceLayers();
+        make(Note)._createSourceLayers();
+        make(Path)._createLayers();
+        const custom = make(Custom);
+        custom._createLayers();
+        const labels = [...layers.values()].filter(layer => layer.layout?.["text-field"]);
+        assert.equal(labels.length, 6);
+        for (const { id, layout } of labels) {
+            assert.equal(layout["text-allow-overlap"], false, id);
+            assert.equal(layout["text-ignore-placement"], false, id);
+        }
+        // Icons are always drawn: only the text gives way.
+        assert.equal(layers.get(custom.iconSdfLayerID).layout["icon-allow-overlap"], true);
+        // A label-only marker would vanish completely, so it is placed first.
+        custom.data = [{ id: "a", label: "A", lng: 0, lat: 0 }, { id: "b", label: "B", lng: 0, lat: 0, hideIcon: true }];
+        custom._refreshFeatures();
+        assert.deepEqual(sources.get(custom.labelSourceID).data.features.map(f => f.properties.labelOnly), [false, true]);
+        assert.deepEqual(layers.get(custom.labelLayerID).layout["symbol-sort-key"], ["case", ["get", "labelOnly"], 0, 1]);
+        assert.deepEqual(markerModule.labelAround(1)["text-variable-anchor-offset"].slice(0, 2), ["top", [0, 1]]);
+    } finally { game.settings.get = get; }
 });

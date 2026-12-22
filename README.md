@@ -26,12 +26,15 @@ use a separate local map, or play with the included overview.
 - **Pings** — long-press the globe (500 ms) to ping for the entire table;
   Alt = alert ping, Shift = pull camera (GM).
 - **Manager dialogs** — list, pan to, edit, or delete every marker / path
-  on the current scene from a single GM-only panel.
+  on the current scene from a single GM-only panel. The panel stays open until
+  you close it.
 - **Wiki links** - Alt-click a location with a PathfinderWiki article to open
   it. The GM can set **Module Settings → Atlas Overlay → Wiki Link Access**
   to **GM only**, **Trusted Players and above** (default), or **All players**.
   The setting takes effect without a reload. The same article reuses its tab
-  when the browser permits it. Custom tiles must link to HTTPS articles on
+  when the browser permits it. If the browser blocks the tab, Atlas shows a
+  window with a link. The Foundry desktop app opens articles in your system
+  browser. Custom tiles must link to HTTPS articles on
   pathfinderwiki.com under /wiki/.
 - **Window management** - reopening a manager, draft, or editor brings the
   existing window to the front. Different items can be edited side by side.
@@ -117,6 +120,10 @@ https://github.com/lunar-len/atlas-overlay/releases/latest/download/module.json
 > Saving a marker with both *Show label* off **and** *Render label only* on
 > will make it invisible on the map. A confirmation dialog warns you before
 > committing this combination.
+
+Names of markers, tokens, pins and paths hide when they would overlap and
+return as you zoom in, like the names on the map itself. A label-only marker
+goes first. Icons and lines always stay visible.
 
 ### Token & note markers
 

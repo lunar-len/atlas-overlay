@@ -1,4 +1,4 @@
-import { Marker } from "./marker.js";
+import { Marker, labelAround } from "./marker.js";
 import { canReadJournal, openJournal, showContextMenu, scaleFieldHtml, wireScaleSliders, percentToScale, clampScaleValue, escapeHtml, changedFields, confirmDelete, safeColor } from "../utils.js";
 import { MODULE_ID } from "../constants.js";
 const FLAG_KEY = "custom-markers";
@@ -113,11 +113,10 @@ export class CustomMarker extends Marker {
                         4, ["*", 12, ["coalesce", ["get", "labelScale"], 1]],
                         8, ["*", 14, ["coalesce", ["get", "labelScale"], 1]]
                     ],
-                    "text-anchor": "top",
-                    "text-offset": [0, 0.8],
                     "text-font": ["NotoSans-Medium"],
-                    "text-allow-overlap": true,
-                    "text-ignore-placement": true,
+                    ...labelAround(0.8),
+                    // A marker without an icon is only its label, so place it first.
+                    "symbol-sort-key": ["case", ["get", "labelOnly"], 0, 1],
                 },
                 paint: {
                     "text-color": ["coalesce", ["get", "textColor"], DEFAULT_TEXT_COLOR],
@@ -198,6 +197,7 @@ export class CustomMarker extends Marker {
                 properties: {
                     id: d.id,
                     label: d.label,
+                    labelOnly: !!d.hideIcon,
                     textColor: d.textColor ?? DEFAULT_TEXT_COLOR,
                     haloColor: d.haloColor ?? DEFAULT_HALO_COLOR,
                     labelScale: clampScaleValue(d.labelScale)
@@ -395,10 +395,8 @@ export class CustomMarker extends Marker {
             if (!marker) return;
             const action = btn.dataset.atlasAction;
             if (action === "pan-to") {
-                this.map.flyTo({ center: [marker.lng, marker.lat], duration: 800 });
-                dlg.close();
+                this.panBeside(dlg, [marker.lng, marker.lat]);
             } else if (action === "edit") {
-                dlg.close();
                 this.showEditDialog(id);
             } else if (action === "delete") {
                 const removed = await this.deleteMarker(id);

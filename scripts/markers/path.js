@@ -1,4 +1,4 @@
-import { Marker } from "./marker.js";
+import { Marker, LABEL_PLACEMENT } from "./marker.js";
 import { showContextMenu, escapeHtml, changedFields, confirmDelete, safeColor } from "../utils.js";
 import * as turf from "../../lib/turf/turf-bundle.js";
 import { MODULE_ID } from "../constants.js";
@@ -85,10 +85,9 @@ export class PathMarker extends Marker {
             layout: {
                 "text-field": ["get", "label"],
                 "text-size": 13,
-                "text-anchor": "center",
+                "text-variable-anchor": ["center", "top", "bottom"],
                 "text-font": ["NotoSans-Medium"],
-                "text-allow-overlap": false,
-                "text-ignore-placement": false,
+                ...LABEL_PLACEMENT,
             },
             paint: {
                 "text-color": ["coalesce", ["get", "textColor"], DEFAULT_TEXT_COLOR],
@@ -428,10 +427,8 @@ export class PathMarker extends Marker {
             const action = btn.dataset.atlasAction;
             if (action === "pan-to") {
                 const mid = path.points[Math.floor(path.points.length / 2)] ?? path.points[0];
-                if (mid) this.map.flyTo({ center: mid, duration: 800 });
-                dlg.close();
+                if (mid) this.panBeside(dlg, mid);
             } else if (action === "edit") {
-                dlg.close();
                 this.showEditDialog(id);
             } else if (action === "delete") {
                 const removed = await this.deletePath(id);

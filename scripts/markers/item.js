@@ -1,4 +1,4 @@
-import { Marker } from "./marker.js";
+import { Marker, labelAround } from "./marker.js";
 import { showContextMenu, scaleFieldHtml, wireScaleSliders, percentToScale, clampScaleValue } from "../utils.js";
 
 import { MODULE_ID } from "../constants.js";
@@ -83,9 +83,7 @@ export class ItemMarker extends Marker {
             layout: {
                 "text-field": ["get", "label"],
                 "text-size": this._zoomScaledSize(24),
-                "text-anchor": "top", "text-offset": [0, 1],
-                "text-font": ["NotoSans-Medium"],
-                "text-allow-overlap": true, "text-ignore-placement": true
+                "text-font": ["NotoSans-Medium"], ...labelAround(1)
             },
             paint: { "text-color": "#ffffff", "text-halo-color": "#000000", "text-halo-width": 1 }
         });
@@ -95,9 +93,7 @@ export class ItemMarker extends Marker {
             layout: {
                 "text-field": ["get", "label"],
                 "text-size": this._zoomScaledSize(24),
-                "text-anchor": "top", "text-offset": [0, 1],
-                "text-font": ["NotoSans-Medium"],
-                "text-allow-overlap": true, "text-ignore-placement": true
+                "text-font": ["NotoSans-Medium"], ...labelAround(1)
             },
             paint: { "text-color": "#ffffff", "text-halo-color": "#000000", "text-halo-width": 1 }
         });

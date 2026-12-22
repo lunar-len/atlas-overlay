@@ -1,5 +1,16 @@
 import { MODULE_ID } from "../constants.js";
 
+// Labels follow the same rule as the names on the map itself: one that does not
+// fit stays hidden until there is room for it. Upper layers are placed first, so
+// scene labels win over map names.
+export const LABEL_PLACEMENT = { "text-allow-overlap": false, "text-ignore-placement": false };
+
+// Prefer the usual place under the icon, then try the other sides.
+export function labelAround(offset) {
+    return { ...LABEL_PLACEMENT, "text-variable-anchor-offset": [
+        "top", [0, offset], "bottom", [0, -offset], "left", [offset, 0], "right", [-offset, 0]] };
+}
+
 export class Marker {
     constructor(mapMarkers) {
         this.mapMarkers = mapMarkers;
@@ -51,6 +62,19 @@ export class Marker {
 
     sceneToLngLat(...args) { return this.mapMarkers.sceneToLngLat(...args); }
     lngLatToScene(...args) { return this.mapMarkers.lngLatToScene(...args); }
+
+    // Managers stay open while the camera moves, so when one covers the middle
+    // of the map, center the target in the larger free area beside it.
+    panBeside(dialog, center) {
+        const view = this.map.getContainer().getBoundingClientRect();
+        const box = dialog.element.getBoundingClientRect();
+        const x = (view.left + view.right) / 2, y = (view.top + view.bottom) / 2;
+        const left = box.left - view.left, right = view.right - box.right;
+        const covered = box.left < x && box.right > x && box.top < y && box.bottom > y;
+        const target = right >= left ? view.right - right / 2 : view.left + left / 2;
+        const offset = covered && Math.max(left, right) > 100 ? [target - x, 0] : [0, 0];
+        this.map.flyTo({ center, offset, duration: 800 });
+    }
 
     // ── Lifecycle hooks ───────────────────────────────────────────────
     addFoundryHooks() {}

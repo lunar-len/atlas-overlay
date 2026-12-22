@@ -32,6 +32,15 @@ All notable changes to Atlas Overlay are documented here.
   removed. The default fallback is now the place where the offline ZIP is
   extracted, and the GM is told how to restore the full map.
 
+- Alt-click opens PathfinderWiki from the Foundry desktop app again. The article
+  opens in the system browser. If a browser blocks the new tab, Atlas shows a
+  window with an ordinary link instead of an error.
+- The marker and path managers stay open after you pan to, edit or delete an
+  item. If a manager covers the middle of the map, the item is centered beside it.
+- Names of markers, pins, tokens and paths no longer pile up when zoomed out.
+  Like the names on the map itself, they hide when there is no room and return
+  as you zoom in. Icons and lines stay visible.
+
 ### Included from 0.2.3 (unreleased)
 
 - Added a world setting for PathfinderWiki links. Trusted Players and above
