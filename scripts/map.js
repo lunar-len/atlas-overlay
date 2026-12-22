@@ -75,7 +75,14 @@ export class MapSession {
             this.start(nextView);
         };
         this.report("loading", candidate.type);
-        this.timer = setTimeout(() => fail(Error("Map load timeout")), 40000);
+        // Browsers do not draw hidden tabs, so a healthy map cannot finish
+        // loading there. Start the countdown whenever the page becomes visible.
+        const countdown = () => {
+            clearTimeout(this.timer);
+            if (!document.hidden) this.timer = setTimeout(() => fail(Error("Map load timeout")), 40000);
+        };
+        document.addEventListener("visibilitychange", countdown, { signal });
+        countdown();
         try {
             const prepared = await this.prepare(candidate, signal);
             if (signal.aborted) return;
@@ -97,6 +104,7 @@ export class MapSession {
             });
             map.once("load", () => {
                 if (signal.aborted) return;
+                document.removeEventListener("visibilitychange", countdown);
                 clearTimeout(this.timer);
                 try {
                     this.overlay = this.attach(map, prepared.lookup, view);

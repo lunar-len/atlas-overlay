@@ -11,6 +11,14 @@ All notable changes to Atlas Overlay are documented here.
 - Separated the full offline map from the module. Added Nginx and Caddy
   examples and a connectivity check in the server package.
 
+### Fixed
+
+- Scene pins without a linked journal are visible to players again.
+- Token names on the map follow the token's **Display Name** setting. Players
+  see a name only if they could reveal it on the scene. The GM sees all names.
+- A map opened in a background tab no longer times out and disappears. The
+  loading countdown starts when the tab becomes visible.
+
 ### Included from 0.2.3 (unreleased)
 
 - Added a world setting for PathfinderWiki links. Trusted Players and above

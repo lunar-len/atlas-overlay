@@ -5,6 +5,7 @@ import { PMTiles } from "../lib/pmtiles/pmtiles-bundle.js";
 import { SplitArchive, readRange } from "../scripts/tiles/archive.js";
 
 globalThis.window = { devicePixelRatio: 1 };
+globalThis.document = Object.assign(new EventTarget(), { hidden: false });
 globalThis.location = { origin: "https://game.example" };
 const { candidates, localUrl, resolveBase, wikiStyle, lookupFactory, LEGACY } = await import("../scripts/tiles/providers.js");
 const { MapSession } = await import("../scripts/map.js");
@@ -156,6 +157,69 @@ test("runtime failover preserves the view and waits for an unsaved dialog", asyn
         assert.deepEqual(steps.slice(-3), ["destroy","loading overview","ready overview"]);
         assert.deepEqual(restored, {center:[12,14], zoom:7, is2D:true});
     } finally { session.close(); }
+});
+
+test("time spent in a background tab does not count towards the load timeout", async t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const setHidden = hidden => {
+        document.hidden = hidden;
+        document.dispatchEvent(new Event("visibilitychange"));
+    };
+    const steps = [], loads = [];
+    const engine = { Map: class {
+        keyboard = {disable(){}};
+        dragRotate = {disable(){}};
+        on() {}
+        once(name, fn) { loads.push(fn); }
+        remove() {}
+    }};
+    const session = () => new MapSession({}, {mode:"proxy", local:""}, () => ({destroy(){}}),
+        (state,type) => steps.push([state,type].filter(Boolean).join(" ")), async () => ({engine}));
+    const settle = () => new Promise(resolve => setImmediate(resolve));
+    const first = session(), second = session();
+    try {
+        // Opened in the background: nothing is drawn, so "load" cannot arrive.
+        document.hidden = true;
+        await first.start();
+        t.mock.timers.tick(10 * 60 * 1000);
+        await settle();
+        assert.deepEqual(steps, ["loading proxy"]);
+        setHidden(false);
+        loads[0]();
+        assert.deepEqual(steps, ["loading proxy", "ready proxy"]);
+        // Once loaded, switching tabs must not bring the timeout back.
+        setHidden(true);
+        setHidden(false);
+        t.mock.timers.tick(10 * 60 * 1000);
+        await settle();
+        assert.deepEqual(steps, ["loading proxy", "ready proxy"]);
+        first.close();
+
+        // A map that hangs while the tab is visible still falls back.
+        steps.length = 0;
+        await second.start();
+        t.mock.timers.tick(39000);
+        setHidden(true);
+        t.mock.timers.tick(39000);
+        setHidden(false);
+        t.mock.timers.tick(39000);
+        await settle();
+        assert.deepEqual(steps, ["loading proxy"]);
+        t.mock.timers.tick(1000);
+        await settle();
+        assert.deepEqual(steps, ["loading proxy", "loading overview"]);
+        // A closed scene leaves no listener that could restart the timeout.
+        second.close();
+        setHidden(true);
+        setHidden(false);
+        t.mock.timers.tick(10 * 60 * 1000);
+        await settle();
+        assert.deepEqual(steps, ["loading proxy", "loading overview"]);
+    } finally {
+        first.close();
+        second.close();
+        document.hidden = false;
+    }
 });
 
 test("changing scenes during preparation cancels the request without fallback", async () => {

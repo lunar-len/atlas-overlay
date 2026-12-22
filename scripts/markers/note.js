@@ -16,8 +16,10 @@ export class NoteMarker extends ItemMarker {
         const item = data.item ?? this.getItem(data.id);
         if (!item || item.parent?.id !== this.scene.id) return false;
         if (game.user.isGM) return true;
-        if (item.hidden || item.object?.isVisible === false || !canReadJournal(item.entry)) return false;
-        return !item.pageId || canReadJournal(item.page);
+        if (item.hidden || item.object?.isVisible === false) return false;
+        // Like Foundry, treat a pin without a journal as a label for everyone.
+        if (!item.entry) return true;
+        return canReadJournal(item.entry) && (!item.pageId || canReadJournal(item.page));
     }
 
     _hasPermission(data, permission = "OWNER") {

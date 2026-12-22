@@ -40,7 +40,8 @@ use a separate local map, or play with the included overview.
   Foundry scene, and each accessible journal pin (note), is automatically reflected
   as a marker on the globe and stays in sync with the source (create,
   move, update, delete). Clicking a mirrored note opens the linked Journal
-  Entry if the user has at least Limited permission on it.
+  Entry if the user has at least Limited permission on it. Pins without a
+  journal are visible to everyone.
 
 ---
 
@@ -124,6 +125,11 @@ so they don't clutter the map, capping at a fixed on-screen size when zoomed
 in. **Right-click a mirrored token or note (GM)** to adjust its icon and label
 scale individually; the values persist as document flags. Use *Reset* in that
 dialog to return to the defaults.
+
+Players see a token's name if its **Display Name** setting would let them reveal
+it on the scene: always for *Hovered by Anyone* and *Always for Everyone*, only
+to owners for the owner and control modes, never for *Never Displayed*. The GM
+sees every name.
 
 ### Path editor
 

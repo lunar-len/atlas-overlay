@@ -10,7 +10,10 @@ import { openJournal } from "../scripts/utils.js";
 let access = "trusted";
 const warnings = [];
 const clone = data => JSON.parse(JSON.stringify(data));
-globalThis.CONST = { USER_ROLES: { TRUSTED: 2 } };
+globalThis.CONST = {
+    USER_ROLES: { TRUSTED: 2 },
+    TOKEN_DISPLAY_MODES: { NONE: 0, CONTROL: 10, OWNER_HOVER: 20, HOVER: 30, OWNER: 40, ALWAYS: 50 }
+};
 globalThis.game = {
     user: { role: 1, isGM: false },
     settings: { get: () => access },
@@ -20,6 +23,7 @@ globalThis.ui = { notifications: { warn: key => warnings.push(key) } };
 globalThis.$ = value => value;
 globalThis.window = new EventTarget();
 globalThis.window.devicePixelRatio = 1;
+globalThis.document = Object.assign(new EventTarget(), { hidden: false });
 
 class TestDialog extends EventTarget {
     constructor(options) {
@@ -283,6 +287,90 @@ test("permissions prevent drawing or opening inaccessible notes and remove label
     assert.equal(note._itemVisible({ item }), false);
     game.user.isGM = true;
     assert.equal(note._itemVisible({ item }), true);
+});
+
+test("scene pins without a journal are visible to players", () => {
+    game.user = { role: 1, isGM: false };
+    const item = { id: "n", parent: { id: "s" }, entry: null, label: "Camp", x: 1, y: 1 };
+    const note = Object.assign(Object.create(Note.prototype), {
+        ids: new Set(), labels: [], features: [], scalableLabels: [], scalableFeatures: [],
+        _createImage() {}, mapMarkers: { scene: { id: "s", notes: new Map([["n", item]]) },
+            map: { getSource() {} }, sceneToLngLat: () => ({ lng: 1, lat: 2 }) }
+    });
+    note.updateMarker({ id: "n", item });
+    assert.equal(note.scalableFeatures.length, 1);
+    assert.equal(note.scalableLabels[0].properties.label, "Camp");
+    note.onClick({}, item);
+    // Other reasons to hide a pin still apply.
+    for (const [key, value] of [["hidden", true], ["object", { isVisible: false }]]) {
+        item[key] = value;
+        note.updateMarker({ id: "n", item });
+        assert.equal(note.scalableFeatures.length, 0);
+        assert.equal(note.scalableLabels.length, 0);
+        delete item[key];
+        note.updateMarker({ id: "n", item });
+        assert.equal(note.scalableFeatures.length, 1);
+    }
+});
+
+function tokenFixture(item) {
+    const hooks = {};
+    // Foundry collections are Maps with array-style helpers.
+    const tokens = new Map([["t", item]]);
+    tokens.map = fn => [...tokens.values()].map(fn);
+    const token = Object.assign(Object.create(Token.prototype), {
+        ids: new Set(), labels: [], features: [], scalableLabels: [], scalableFeatures: [],
+        _createImage() {}, mapMarkers: { scene: { id: "s", tokens },
+            map: { getSource() {} }, sceneToLngLat: () => ({ lng: 1, lat: 2 }),
+            addFoundryHook: (key, fn) => { hooks[key] = fn; } }
+    });
+    token.addFoundryHooks();
+    return { token, hooks, label: () => token.scalableLabels[0]?.properties.label ?? null };
+}
+
+test("token names follow the display mode for players and stay visible to the GM", () => {
+    const { NONE, CONTROL, OWNER_HOVER, HOVER, OWNER, ALWAYS } = CONST.TOKEN_DISPLAY_MODES;
+    const item = { id: "t", name: "Secret villain", x: 1, y: 1 };
+    const { token } = tokenFixture(item);
+    const visible = (isGM, isOwner, isSecret = false) => {
+        game.user = { role: isGM ? 4 : 1, isGM };
+        Object.assign(item, { isOwner, isSecret });
+        return [NONE, CONTROL, OWNER_HOVER, HOVER, OWNER, ALWAYS].filter(mode => {
+            item.displayName = mode;
+            const name = token.getName("t");
+            assert.ok(name === null || name === "Secret villain");
+            return name !== null;
+        });
+    };
+    assert.deepEqual(visible(false, false), [HOVER, ALWAYS]);
+    assert.deepEqual(visible(false, true), [CONTROL, OWNER_HOVER, HOVER, OWNER, ALWAYS]);
+    assert.deepEqual(visible(false, false, true), []);
+    assert.deepEqual(visible(true, true), [NONE, CONTROL, OWNER_HOVER, HOVER, OWNER, ALWAYS]);
+    assert.equal(token.getName("missing"), null);
+});
+
+test("changing the name display mode or actor ownership updates the token label in place", () => {
+    game.user = { role: 1, isGM: false };
+    foundry.utils.hasProperty = () => false;
+    const { ALWAYS, NONE, OWNER } = CONST.TOKEN_DISPLAY_MODES;
+    const item = { id: "t", name: "Guard", displayName: ALWAYS, isOwner: false, x: 1, y: 1 };
+    const { token, hooks, label } = tokenFixture(item);
+    hooks.createToken(item);
+    assert.equal(label(), "Guard");
+    item.displayName = NONE;
+    hooks.updateToken(item, { displayName: NONE });
+    assert.equal(label(), null);
+    assert.equal(token.scalableFeatures.length, 1);
+    item.displayName = OWNER;
+    hooks.updateToken(item, { displayName: OWNER });
+    assert.equal(label(), null);
+    item.isOwner = true;
+    hooks.updateActor({}, { ownership: { player: 3 } });
+    assert.equal(label(), "Guard");
+    item.isOwner = false;
+    hooks.updateActor({}, { ownership: { player: 0 } });
+    assert.equal(label(), null);
+    assert.equal(token.scalableFeatures.length, 1);
 });
 
 test("create, drag and delete preserve other synchronized marker changes", async () => {
