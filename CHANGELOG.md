@@ -18,6 +18,8 @@ All notable changes to Atlas Overlay are documented here.
   see a name only if they could reveal it on the scene. The GM sees all names.
 - A map opened in a background tab no longer times out and disappears. The
   loading countdown starts when the tab becomes visible.
+- Tokens created, moved or deleted on another scene no longer appear on the
+  open map or change its tokens.
 
 ### Included from 0.2.3 (unreleased)
 

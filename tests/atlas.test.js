@@ -315,6 +315,7 @@ test("scene pins without a journal are visible to players", () => {
 
 function tokenFixture(item) {
     const hooks = {};
+    item.parent = { id: "s" };
     // Foundry collections are Maps with array-style helpers.
     const tokens = new Map([["t", item]]);
     tokens.map = fn => [...tokens.values()].map(fn);
@@ -347,6 +348,33 @@ test("token names follow the display mode for players and stay visible to the GM
     assert.deepEqual(visible(false, false, true), []);
     assert.deepEqual(visible(true, true), [NONE, CONTROL, OWNER_HOVER, HOVER, OWNER, ALWAYS]);
     assert.equal(token.getName("missing"), null);
+});
+
+test("token changes on another scene never touch the open map", () => {
+    game.user = { role: 4, isGM: true };
+    foundry.utils.hasProperty = () => false;
+    const item = { id: "t", name: "Here", x: 1, y: 1 };
+    const { token, hooks } = tokenFixture(item);
+    const shown = () => token.scalableFeatures.map(f => f.properties.id);
+    const foreign = id => ({ id, name: "Elsewhere", parent: { id: "other" }, x: 5, y: 5 });
+    const positions = [];
+    token.sceneToLngLat = (x, y) => { positions.push([x, y]); return { lng: x, lat: y }; };
+    hooks.createToken(foreign("x"));
+    hooks.updateToken(foreign("x"), { x: 5 });
+    hooks.refreshToken({ document: foreign("x") });
+    assert.deepEqual(shown(), []);
+    hooks.createToken(item);
+    // Copied scenes can share token ids, so the same id may exist twice.
+    hooks.updateToken(foreign("t"), { x: 5 });
+    hooks.refreshToken({ document: foreign("t") });
+    hooks.deleteToken(foreign("t"));
+    assert.deepEqual(shown(), ["t"]);
+    assert.deepEqual(positions, [[1, 1]]);
+    item.x = 2;
+    hooks.updateToken(item, { x: 2 });
+    assert.deepEqual(token.scalableFeatures[0].geometry.coordinates, [2, 1]);
+    hooks.deleteToken(item);
+    assert.deepEqual(shown(), []);
 });
 
 test("changing the name display mode or actor ownership updates the token label in place", () => {

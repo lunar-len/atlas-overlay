@@ -24,10 +24,14 @@ export class TokenMarker extends ItemMarker {
     }
 
     addFoundryHooks() {
+        // These hooks fire for every scene, and copied scenes can share token ids.
+        const isHere = token => token.parent?.id === this.scene.id;
         this.mapMarkers.addFoundryHook("createToken", (token) => {
+            if (!isHere(token)) return;
             this.createMarker({ item: token, id: token.id });
         });
         this.mapMarkers.addFoundryHook("updateToken", (token, upd) => {
+            if (!isHere(token)) return;
             this.updateMarker({
                 item: token, id: token.id,
                 updateImage: "texture" in upd || "width" in upd,
@@ -36,9 +40,11 @@ export class TokenMarker extends ItemMarker {
             });
         });
         this.mapMarkers.addFoundryHook("refreshToken", (token) => {
+            if (!isHere(token.document)) return;
             this.updateMarker({ item: token.document, id: token.document.id });
         });
         this.mapMarkers.addFoundryHook("deleteToken", (token) => {
+            if (!isHere(token)) return;
             this.deleteMarker({ item: token, id: token.id });
         });
         this.mapMarkers.addFoundryHook("updateScene", () => this.updateAll());
