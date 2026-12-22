@@ -2,7 +2,16 @@
 
 All notable changes to Atlas Overlay are documented here.
 
-## 0.2.3
+## 0.3.0
+
+- Added world settings for PathfinderWiki via a reverse proxy, direct access
+  and local Golarion maps. Reads versioned split MLT archives on demand.
+- Added a browser cache, source status and fallback to a local MVT archive
+  and a bundled zoom 0–5 overview. Saved scene data remains in place.
+- Separated the full offline map from the module. Added Nginx and Caddy
+  examples and a connectivity check in the server package.
+
+### Included from 0.2.3 (unreleased)
 
 - Added a world setting for PathfinderWiki links. Trusted Players and above
   retain access by default. A single Alt-click selects at most one article.

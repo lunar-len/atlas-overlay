@@ -20,6 +20,15 @@ required by BSD-3-Clause for binary redistribution.
 
 ---
 
+## MapLibre GL JS 6.19.0
+
+Online maps use the ES module and worker from the same upstream project.
+Release packages include its license in `lib/maplibre-6/LICENSE.txt`.
+Preview builds without these modules can load the pinned distribution
+from [npm](https://www.npmjs.com/package/maplibre-gl/v/6.19.0).
+
+---
+
 ## PMTiles
 
 - Repository: <https://github.com/protomaps/PMTiles>
@@ -51,6 +60,9 @@ required by BSD-3-Clause for binary redistribution.
 - Live map: <https://map.pathfinderwiki.com>
 - Map data and a portion of the rendering layer code are derived from this
   project. Bundled assets reside under `lib/pathfinder-wiki-maps/`.
+  The included overview contains the original MVT tile payloads at zoom
+  0 through 5 from the project's local Golarion snapshot. The optional
+  offline download contains the full snapshot.
 - The cartographic data is community-contributed under the terms described in
   the upstream repository.
 

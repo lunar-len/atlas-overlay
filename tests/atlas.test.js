@@ -51,6 +51,19 @@ test("register world access on init, preserving trusted default", async () => {
     game.settings.register = (_mod, key, spec) => { registered[key] = spec; };
     await import("../scripts/module.js");
     hooks.init();
+    assert.equal(registered.mapLocalFile.default, access);
+    assert.equal(registered.mapLocalFile.restricted, true);
+    assert.equal(registered.mapSource.default, "local");
+    assert.equal(registered.mapSource.restricted, true);
+    assert.deepEqual(Object.keys(registered.mapSource.choices), ["proxy", "direct", "local"]);
+    assert.equal(registered.mapProxy.default, "/atlas-map/");
+    const get = game.settings.get;
+    game.settings.get = (_, key) => registered[key].default;
+    try {
+        hooks.init();
+        assert.equal(registered.mapSource.default, "proxy");
+        assert.equal(registered.mapLocalFile.default, registered.mapTilesUrl.default);
+    } finally { game.settings.get = get; }
     const setting = registered.wikiAccess;
     assert.equal(setting.scope, "world");
     assert.equal(setting.restricted, true);
@@ -94,7 +107,7 @@ test("one Wiki action per Alt-click, reuses tab, no journal or draw conflict", (
     let notes = 0, drawings = 0, drawing = false;
     mm.markers = [{ layerIDs: ["note"], onClick: () => notes++, consumesClicks: () => drawing,
         onConsumedClick: () => drawings++ }, mm.wiki];
-    mm.map = { queryRenderedFeatures: () => ["location-icons", "location-labels", "note", "note"]
+    mm.map = { getLayer: () => true, queryRenderedFeatures: () => ["location-icons", "location-labels", "note", "note"]
         .map(id => ({ layer: { id }, properties: { link: url } })) };
     const click = altKey => mm._onMapClick({ point: {}, originalEvent: { altKey } });
     click(true);
@@ -331,25 +344,40 @@ test("path drawing suppresses dragging and a single topmost object owns a drag",
 });
 
 test("a map that finishes loading after teardown cannot attach to the next scene", async () => {
-    const hooks = {}, mod = {};
-    globalThis.Hooks = { on: (key, fn) => { hooks[key] = fn; }, once() {} };
-    globalThis.location = { protocol: "https:", host: "example.org" };
-    globalThis.document = { createElement: () => ({}), body: { appendChild() {} }, getElementById() {} };
-    game.modules = { get: () => mod };
-    ui.controls = { render() {} };
-    let loaded, removed = 0;
-    globalThis.maplibregl = { addProtocol() {}, Map: class {
+    const { MapSession } = await import("../scripts/map.js");
+    let loaded, removed = 0, attachments = 0;
+    const engine = { Map: class {
         keyboard = { disable() {} };
         dragRotate = { disable() {} };
         on() {}
-        once(event, callback) { if (event === "style.load") loaded = callback; }
+        once(event, callback) { if (event === "load") loaded = callback; }
         remove() { removed++; }
     } };
-    await import("../scripts/module.js?teardown");
-    const canvas = { scene: { getFlag: () => true } };
-    hooks.canvasReady(canvas);
-    hooks.canvasTearDown();
+    const session = new MapSession({}, { mode: "local" }, () => attachments++, () => {}, async () => ({engine}));
+    await session.start();
+    session.close();
     assert.equal(removed, 1);
     loaded();
-    assert.equal(mod.mapMarkers, null);
+    assert.equal(attachments, 0);
+});
+
+test("reuses a pending Wiki tab for a numeric fid, including zero", async () => {
+    access = "all";
+    const tabs = [];
+    window.open = () => {
+        const tab = { focus() {this.focused = true;}, close(){this.closed = true;},
+            location: {replace: value => { tab.url = value; }} };
+        tabs.push(tab);
+        return tab;
+    };
+    const wiki = new Wiki({lookup: async fid => "https://pathfinderwiki.com/wiki/Test" + fid});
+    const event = { originalEvent: { altKey: true } };
+    const features = [{properties:{ fid:0 }}];
+    assert.equal(wiki.handleClick(event, features), true);
+    assert.equal(wiki.handleClick(event, features), true);
+    await Promise.resolve();
+    assert.equal(tabs.length, 1);
+    assert.equal(tabs[0].url, "https://pathfinderwiki.com/wiki/Test0");
+    assert.equal(tabs[0].focused, true);
+    wiki.destroy();
 });

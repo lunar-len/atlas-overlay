@@ -11,3 +11,4 @@
 *.woff2 binary
 *.ttf binary
 *.pbf binary
+*.pmtiles binary

@@ -1,11 +1,11 @@
 {
     "name": "atlas-overlay",
-    "version": "0.2.3",
+    "version": "0.3.0",
     "description": "Atlas Overlay — interactive 3D globe / 2D map overlay module for Foundry VTT",
     "private": true,
     "type": "module",
     "scripts": {
-        "test": "node --test tests/atlas.test.js",
+        "test": "node --test tests/atlas.test.js tests/tiles.test.js",
         "link": "node ./build/link-foundry.js",
         "postinstall": "npm run copy-deps",
         "copy-deps": "npm run copy-maplibre && npm run copy-pmtiles-turf",

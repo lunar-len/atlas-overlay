@@ -1,0 +1,10 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { gunzipSync } from "node:zlib";
+import { packageUrl, integrity, extractModules } from "../scripts/tiles/renderer.js";
+const response = await fetch(packageUrl, { integrity });
+if (!response.ok) throw Error("npm " + response.status);
+const archive = gunzipSync(new Uint8Array(await response.arrayBuffer()));
+const files = extractModules(archive.buffer.slice(archive.byteOffset, archive.byteOffset + archive.byteLength));
+if (!files.has("LICENSE.txt")) throw Error("MapLibre license missing");
+await mkdir("lib/maplibre-6", { recursive: true });
+for (const [file, bytes] of files) await writeFile("lib/maplibre-6/" + file, new Uint8Array(bytes));

@@ -1,0 +1,136 @@
+import * as pm from "../../lib/pmtiles/pmtiles-bundle.js";
+import layers from "../../lib/pathfinder-wiki-maps/src/layers.js";
+import { SplitArchive, timedFetch, readRange, combineSignals } from "./archive.js";
+import { onlineRenderer } from "./renderer.js";
+
+export const WIKI = "https://map.pathfinderwiki.com/";
+export const DATA = "modules/atlas-overlay/lib/pathfinder-wiki-maps/data/";
+export const LEGACY = "pmtiles:///" + DATA + "golarion.pmtiles";
+const attribution = '<a href="https://map.pathfinderwiki.com/">PathfinderWiki</a> · ' +
+    '<a href="https://github.com/pf-wikis/mapping#acknowledgments">Credits</a> · ' +
+    '<a href="https://paizo.com/licenses/communityuse">Paizo CUP</a>';
+
+export function resolveBase(value, origin = location.origin) {
+    if (!value?.trim()) throw Error("Missing proxy address");
+    const url = new URL(value.trim().replace(/\/*$/, "/"), origin);
+    if (url.username || url.password || url.search || url.hash ||
+        !(url.protocol === "https:" || (url.protocol === "http:" && url.origin === origin))) {
+        throw Error("Use an HTTPS proxy or a same-origin path");
+    }
+    return url.href;
+}
+
+function asset(path) {
+    const route = globalThis.foundry?.utils?.getRoute?.(path) ?? "/" + path;
+    return new URL(route, location.origin).href;
+}
+
+export function localUrl(setting) {
+    const path = setting.trim().replace(/^pmtiles:\/\//, "");
+    if (/^https?:\/\//i.test(path)) return new URL(path).href;
+    if (!path || /^[a-z]+:/i.test(path)) throw Error("Invalid PMTiles path");
+    return asset(path.replace(/^\/+/, ""));
+}
+
+export function candidates({ mode, local, proxy }) {
+    const result = [];
+    if (mode === "proxy" || mode === "direct") result.push({ type: mode, proxy });
+    if (local?.trim()) result.push({ type: "local", local });
+    result.push({ type: "overview", local: DATA + "overview.pmtiles" });
+    return result;
+}
+
+export function wikiStyle(style, base) {
+    const source = style?.sources?.golarion;
+    if (style?.version !== 8 || source?.type !== "vector" || source.encoding !== "mlt" ||
+        !Array.isArray(style.layers) || !style.layers.some(l => l["source-layer"] === "geometry") ||
+        !style.layers.some(l => l.id === "location-icons") ||
+        style.layers.some(l => l.source && l.source !== "golarion")) throw Error("Incompatible PathfinderWiki style");
+    // All assets must come from the same immutable build, including sprites
+    // and fonts when the configured URL points at a reverse proxy.
+    return {
+        version: 8, state: style.state, layers: style.layers, sky: style.sky,
+        sources: { golarion: { type: "vector", encoding: "mlt", sparse: true, attribution,
+            url: "pmtiles://" + base + "golarion.pmtiles" } },
+        sprite: base + "sprites/sprites",
+        glyphs: base + "fonts/{fontstack}/{range}.pbf",
+        transition: { duration: 300, delay: 0 }
+    };
+}
+
+export function lookupFactory(base, signal) {
+    const slices = new Map();
+    return async id => {
+        if (!Number.isSafeInteger(id) || id < 0) return null;
+        const key = id % 10;
+        if (!slices.has(key)) {
+            const load = timedFetch(base + "extra/" + key + ".json", { signal })
+                .then(r => r.json()).catch(err => { slices.delete(key); throw err; });
+            slices.set(key, load);
+        }
+        // Only extract the title link. Never mount remote article HTML.
+        const html = (await slices.get(key))[id];
+        return typeof html === "string" ? html.match(/^\s*<h3>\s*<a\s+href=["']([^"']+)["']/i)?.[1]?.replaceAll("&amp;", "&") : null;
+    };
+}
+
+async function online(candidate, signal) {
+    const root = candidate.type === "direct" ? WIKI : resolveBase(candidate.proxy);
+    const version = await (await timedFetch(root + "latest.json", { signal, cache: "no-store" }, 6000)).json();
+    if (!/^\d{10,13}$/.test(String(version))) throw Error("Invalid map build identifier");
+    const base = root + version + "/";
+    const raw = await (await timedFetch(base + "style.json", { signal })).json();
+    const style = wikiStyle(raw, base);
+    const archive = await new SplitArchive(base, signal).open();
+    const header = await archive.getHeader();
+    if (header.tileCompression !== pm.Compression.Unknown || header.internalCompression !== pm.Compression.Gzip)
+        throw Error("Unsupported MLT compression");
+    const engine = await onlineRenderer(signal);
+    return { archive, engine, style, version, lookup: lookupFactory(base, signal) };
+}
+
+async function offline(candidate, signal) {
+    const url = localUrl(candidate.local);
+    let overview;
+    const getBytes = async (start, length, tileSignal) => {
+        const abort = combineSignals(tileSignal, signal);
+        if (!overview) {
+            try { return await readRange(url, start, length, abort); }
+            catch (err) {
+                // Some Foundry hosts ignore Range. Only allow a full GET of
+                // the small, known overview, never the large custom archive.
+                if (candidate.type !== "overview" || abort.aborted || start !== 0) throw err;
+                overview = await (await timedFetch(url, { signal })).arrayBuffer();
+            }
+        }
+        return { data: overview.slice(start, start + length) };
+    };
+    const archive = new pm.PMTiles({
+        getKey: () => url,
+        getBytes
+    });
+    const h = await archive.getHeader();
+    if (h.specVersion !== 3 || h.tileType !== pm.TileType.Mvt) throw Error("Expected a single PMTiles v3 MVT archive");
+    const style = {
+        version: 8, layers: layers(), sky: { "atmosphere-blend": 0.5 },
+        sources: { golarion: { type: "vector", attribution, url: "pmtiles://" + url } },
+        sprite: asset(DATA + "sprites"), glyphs: asset(DATA + "fonts/") + "{fontstack}/{range}.pbf",
+        transition: { duration: 300, delay: 0 }
+    };
+    return { archive, engine: maplibregl, style };
+}
+
+export async function prepareMap(candidate, signal) {
+    const prepared = await (candidate.local ? offline(candidate, signal) : online(candidate, signal));
+    signal.throwIfAborted();
+    const { engine, archive, lookup } = prepared;
+    const protocol = new pm.Protocol();
+    protocol.add(archive);
+    engine.addProtocol("pmtiles", async (params, controller) => {
+        const response = await protocol.tilev4(params, controller);
+        if (lookup && params.type === "arrayBuffer" && !response.data?.byteLength)
+            throw Object.assign(Error("Sparse tile"), { status: 404 });
+        return response;
+    });
+    return prepared;
+}

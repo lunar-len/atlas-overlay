@@ -4,11 +4,12 @@ An interactive 3D globe / 2D map overlay for **Foundry Virtual Tabletop (v13 & v
 Drape a vector world map over any scene, drop persistent markers, draw measured
 paths, and ping locations for the whole party to see.
 
-Ships with the Pathfinder Wiki Golarion tileset by default; any other PMTiles
-file can be configured per-world.
+The GM can stream the latest compatible Golarion map from PathfinderWiki,
+use a separate local map, or play with the included overview.
 
-> ⚠️ **Pre-release (v0.2.3).** Schema and behavior may change between versions.
-> Custom scenes should be backed up before upgrading.
+> **Pre-release (v0.3.0).** Back up your world before upgrading.
+> For an unpublished build use the supplied ZIP and the manual installation
+> instructions. The manifest URL always points to the latest published release.
 
 ---
 
@@ -137,30 +138,56 @@ dialog to return to the defaults.
 
 ## Map Tiles
 
-By default Atlas Overlay loads the Golarion tileset from
-`modules/atlas-overlay/lib/pathfinder-wiki-maps/data/golarion.pmtiles`. To use
-a different map, go to **Module Settings → Atlas Overlay → Map Tiles File** and
-either:
+Choose **Module Settings → Atlas Overlay → Map Source** for the world.
+Save and reload each client. The GM sees the active source in the lower left.
+The online modes also show the build number. Each client handles outages
+independently, so a player may see a different level of detail.
 
-- Click the file-picker button next to the field to browse for a `.pmtiles`
-  file inside your Foundry Data folder, or
-- Paste a path manually in the form
-  `pmtiles:///modules/your-module/path/to/file.pmtiles`.
+| Map Source | Behavior |
+| --- | --- |
+| PathfinderWiki via server proxy | Default for a new world. Configure the reverse proxy first. The default **PathfinderWiki Proxy** path is `/atlas-map/` on the Foundry origin. |
+| PathfinderWiki direct | Requests map assets from the Wiki in each player's browser. Requires CORS and access to the Content-Range header. If blocked, use the proxy or local mode. |
+| Local / custom PMTiles | Uses **Local Map / Fallback File**. Clear it to start directly on the built-in overview. Existing worlds with a custom map default to local mode. |
 
-### Map compatibility in 0.2.3
+The proxy is installed separately. See the [server examples and Russian setup guide](https://github.com/lunar-len/atlas-overlay/tree/main/server)
+or the server ZIP for Nginx, Caddy and a Node.js connectivity check.
 
-This build uses a single PMTiles v3 archive with MVT tiles and the bundled
-Golarion layer definitions. Keep a working copy when experimenting with a new
-source. The [PathfinderWiki mapping project](https://github.com/pf-wikis/mapping)
-also produces split MLT archives, which this version cannot load.
+When opening a scene online, Atlas reads the current build ID and requests
+the style, fonts, sprites, article links and PMTiles ranges for that build.
+A browser cache of up to 48 MiB stores tile ranges by version. A failed
+connection tries the configured local file, then the included Golarion
+overview (detail levels 0–5). Finish drafts and close Atlas dialogs if the
+overlay is waiting to switch. Reopen the scene to retry the primary source.
+
+The optional local file must be a single PMTiles v3 MVT archive compatible
+with the bundled Golarion layers. It must support HTTP range requests.
+Keep old maps outside the module folder before updating Foundry modules.
+Extract the optional offline ZIP into Foundry's `Data/` directory and set
+**Local Map / Fallback File** to `pmtiles:///atlas-overlay/golarion.pmtiles`.
+The original path inside the module is still recognized if present.
+The local and overview maps are snapshots and do not auto-update.
 
 ### Development checks
 
-With Node.js 20.15 or later, run `npm test`. These tests use lightweight
-Foundry and MapLibre substitutes. For a live check, open an enabled scene
-as GM and player in separate sessions, change Wiki Link Access, revoke a
-journal permission, and edit a path while another item changes. Confirm
-that pins disappear after revocation and that both edits persist on reload.
+With Node.js 22 and Python 3.10+ run `npm test`. For a browser check, run
+`python tests/preview.py` and open the printed URL. Add `?source=proxy`
+to simulate a missing relay or `?source=direct&full` to try the Wiki with
+a full local fallback at the legacy path. Run `python tests/fixture.py`
+and use `?source=proxy&fixture` for the split MLT example. The preview uses a simulated
+Foundry scene. In Foundry itself, verify as GM and player in separate
+sessions, change Wiki Link Access, revoke journal access, create markers,
+edit a path, switch projections and reload the scene. Check the source
+indicator and confirm that edits persist across a source change.
+
+Run `node build/vendor-maplibre.mjs` then `python build/package.py --require-renderer`
+to build the two release ZIPs. The vendoring step verifies the pinned npm
+package. Without it, `python build/package.py` creates a preview that can
+fetch the integrity-checked MapLibre 6 package from registry.npmjs.org
+on first online use in a secure context (HTTPS or localhost). Restrictive
+content policies may block this. Both offline paths include their renderer.
+Add `--offline` to package a separate full MVT map if available.
+Use `node build/overview.mjs path/to/golarion.pmtiles` to rebuild the
+overview from a compatible single-file MVT snapshot.
 
 ---
 
@@ -179,8 +206,7 @@ that pins disappear after revocation and that both edits persist on reload.
 ### Note on AI assistance
 
 Substantial portions of this module were drafted with the help of an
-AI coding assistant. All output was reviewed, tested, and committed by
-a human.
+AI coding assistant.
 
 ---
 

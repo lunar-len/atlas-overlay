@@ -13,8 +13,10 @@ Thumbs.db
 dist/
 *.zip
 
-# Bundled Golarion map data — distributed via GitHub Releases instead of git
+# Only the compact Golarion overview belongs in git
 lib/pathfinder-wiki-maps/data/*.pmtiles
+!lib/pathfinder-wiki-maps/data/overview.pmtiles
+lib/maplibre-6/
 
 # Logs
 *.log

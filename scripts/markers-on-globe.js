@@ -2,11 +2,12 @@ import { SceneDialogs } from "./dialogs.js";
 import * as Marker from "./markers/index.js";
 
 export class MapMarkers {
-    constructor(map, scene, projection) {
+    constructor(map, scene, projection, lookup, view) {
+        this.lookup = lookup;
         this.map = map;
         this.scene = scene;
         this.projection = projection;
-        this.is2D = false;
+        this.is2D = view?.is2D ?? false;
         this.hooks = new Set();
         this._moveRAF = null;
         this._pendingMove = null;
@@ -38,7 +39,7 @@ export class MapMarkers {
 
         this._addMapListeners();
         this._addFoundryHooks();
-        this._setInitialView();
+        if (!view) this._setInitialView();
         this._loadPersisted();
     }
 
@@ -204,6 +205,7 @@ export class MapMarkers {
     // ── Feature query ─────────────────────────────────────────────────
     _featuresAt(point, layers) {
         if (!layers) layers = this.markers.flatMap(m => m.layerIDs ?? []).filter(Boolean);
+        layers = layers.filter(id => this.map.getLayer(id));
         const raw = this.map.queryRenderedFeatures(point, { layers });
         const grouped = Object.fromEntries(layers.map(id => [id, []]));
         for (const f of raw) if (grouped[f.layer.id]) grouped[f.layer.id].push(f);

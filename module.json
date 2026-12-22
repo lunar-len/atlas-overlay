@@ -2,8 +2,8 @@
     "id": "atlas-overlay",
     "title": "Atlas Overlay",
     "type": "module",
-    "description": "An interactive 3D globe / 2D map overlay for Foundry VTT scenes. Place persistent markers and draw measured paths on top of a vector map, with ping-to-attention, custom marker images, and per-scene enablement. Ships with the Pathfinder Wiki Golarion tileset; arbitrary PMTiles URLs can be configured.",
-    "version": "0.2.3",
+    "description": "An interactive 3D globe / 2D map overlay for Foundry VTT scenes. Place persistent markers and draw measured paths on top of a vector map, with ping-to-attention, custom marker images, and per-scene enablement. Stream PathfinderWiki through a proxy or directly, use a local PMTiles map, or fall back to the included Golarion overview.",
+    "version": "0.3.0",
     "compatibility": {
         "minimum": "13",
         "verified": "14",
