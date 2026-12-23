@@ -320,3 +320,17 @@
 /* ── Settings: the map in use ─────────────────────────────────────── */
 .atlas-map-info .form-fields { justify-content: flex-start; }
 .atlas-map-name { overflow-wrap: anywhere; }
+
+/* ── Settings: the list of maps ───────────────────────────────────── */
+/* Foundry's search shows and hides rows with the "hidden" attribute. */
+.form-group.atlas-unused { display: none !important; }
+.form-group > .atlas-more-maps { flex: 0 0 100%; }
+.atlas-more-maps > summary { cursor: pointer; }
+.atlas-more-maps > p {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 6px 0;
+}
+.atlas-more-maps button { flex: 0 0 auto; width: auto; }

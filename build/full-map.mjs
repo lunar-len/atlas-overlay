@@ -1,5 +1,5 @@
-// Copy the current PathfinderWiki map into dist/map. build/standard-map.mjs makes
-// the standard map from it, build/package.py --map packs both.
+// Copy the current PathfinderWiki map into dist/map. build/smaller-map.mjs makes
+// the standard and the light map from it, build/package.py --map packs all three.
 // Tiles are not converted: the archive is byte for byte the one the Wiki serves,
 // joined from its parts. An interrupted download continues where it stopped.
 import { copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, truncateSync,

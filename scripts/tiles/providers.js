@@ -12,8 +12,9 @@ export const AUTO = "auto";
 // The maps are data modules of their own, so updates of the code stay small.
 // Foundry serves their files even in worlds where they are not enabled.
 // The first installed one is used.
-export const MAPS = [["full", "atlas-overlay-map"], ["standard", "atlas-overlay-map-standard"]]
-    .map(([type, id]) => ({ type, id, local: `pmtiles:///modules/${id}/golarion.pmtiles` }));
+export const MAPS = [["full", "atlas-overlay-map"], ["standard", "atlas-overlay-map-standard"], ["light", "atlas-overlay-map-light"]]
+    .map(([type, id]) => ({ type, id, local: `pmtiles:///modules/${id}/golarion.pmtiles`,
+        manifest: `https://github.com/lunar-len/atlas-overlay/releases/download/map/${id}.json` }));
 const attribution = '<a href="https://map.pathfinderwiki.com/">PathfinderWiki</a> · ' +
     '<a href="https://github.com/pf-wikis/mapping#acknowledgments">Credits</a> · ' +
     '<a href="https://paizo.com/licenses/communityuse">Paizo CUP</a>';
@@ -45,16 +46,20 @@ export function localUrl(setting) {
 // The same file with and without "pmtiles:///" or a leading slash.
 export const plainPath = path => path.trim().replace(/^(pmtiles:)?\/+/, "");
 
+// The map module that a path belongs to, installed or not.
+export const moduleOf = path => MAPS.find(map => plainPath(map.local) === plainPath(path));
+
 // All maps to try, best first. `installed(id)` tells whether a module is there.
 export function candidates({ mode, local, proxy, installed = () => false }) {
     const result = [], file = local?.trim();
     if (mode === "proxy" || mode === "direct") result.push({ type: mode, proxy });
     if (file) {
-        const maps = MAPS.filter(map => installed(map.id));
-        // A file that the GM chose comes before the map modules, also when it
-        // is the smaller one of them.
-        const chosen = file === AUTO ? [] : [maps.find(map => plainPath(map.local) === plainPath(file)) ?? { type: "local", local: file }];
-        result.push(...new Set([...chosen, ...maps]));
+        const maps = MAPS.filter(map => installed(map.id)), chosen = moduleOf(file);
+        // A map that the GM chose comes before the others, also when it is a
+        // smaller one. If its module is gone, the installed ones come first.
+        if (file === AUTO) result.push(...maps);
+        else if (chosen && !maps.includes(chosen)) result.push(...maps, chosen);
+        else result.push(...new Set([chosen ?? { type: "local", local: file }, ...maps]));
     }
     result.push({ type: "overview", local: DATA + "overview.pmtiles" });
     return result;

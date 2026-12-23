@@ -49,7 +49,7 @@ class TestDialog extends EventTarget {
         return this.options.buttons.find(b => b.action === action).callback({}, { form });
     }
 }
-globalThis.foundry = { applications: { api: { DialogV2: TestDialog } }, utils: { deepClone: clone } };
+globalThis.foundry = { applications: { api: { DialogV2: TestDialog } }, utils: { deepClone: clone, debounce: fn => fn } };
 
 test("register world access on init, preserving trusted default", async () => {
     const hooks = {}, registered = {};
@@ -63,6 +63,8 @@ test("register world access on init, preserving trusted default", async () => {
     assert.equal(registered.mapSource.restricted, true);
     assert.deepEqual(Object.keys(registered.mapSource.choices), ["local", "proxy", "direct"]);
     assert.equal(registered.mapProxy.default, "/atlas-map/");
+    // Without an open scene there is no map to change, and nobody has to reload.
+    for (const key of ["mapLocalFile", "mapSource", "mapProxy"]) registered[key].onChange();
     const get = game.settings.get;
     game.settings.get = (_, key) => registered[key].default;
     try {

@@ -15,6 +15,9 @@ by the PathfinderWiki mapping project and its contributors.
   zoom levels 15 and 16 are left out, except around city districts, landmarks and
   other small named areas. The remaining tiles are unchanged. The full map
   (`atlas-overlay-map`) keeps all tiles.
+- Changes in the light map (`atlas-overlay-map-light`) only: the tiles of zoom
+  levels 13 to 16 are left out, except around the same areas and a few places
+  whose names appear nowhere else. The remaining tiles are unchanged.
 
 The mapping project builds on GIS data first compiled by
 [John Mechalas](https://www.dungeonetics.com/golarion-geography/index.html) and

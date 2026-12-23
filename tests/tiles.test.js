@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { deflateRawSync, gzipSync } from "node:zlib";
 import { PMTiles, zxyToTileId } from "../lib/pmtiles/pmtiles-bundle.js";
-import { checkRelease } from "../build/check-release.mjs";
+import { checkRelease, mapNames } from "../build/check-release.mjs";
 import { openArchive, verifyArchive, writeArchive } from "../build/pmtiles.mjs";
 import { SplitArchive, inflateTile, readRange } from "../scripts/tiles/archive.js";
 
@@ -19,6 +19,7 @@ globalThis.location = { origin: "https://game.example" };
 const { candidates, localUrl, prepareMap, resolveBase, wikiStyle, lookupFactory, DATA, LEGACY, AUTO, MAPS } = await import("../scripts/tiles/providers.js");
 const { MapSession, fallbackMessage, isFallback } = await import("../scripts/map.js");
 const { describeMap } = await import("../scripts/map-info.js");
+const { chosenMap, settingsFor, describeChoice } = await import("../scripts/map-picker.js");
 const overview = readFileSync(new URL("../lib/pathfinder-wiki-maps/data/overview.pmtiles", import.meta.url));
 const slice = (bytes, offset, length) => Uint8Array.from(bytes.subarray(offset, offset + length)).buffer;
 
@@ -62,13 +63,15 @@ test("source order is explicit and local mode never contacts an online provider"
     assert.throws(() => resolveBase("https://a:b@example.com/"));
 });
 
-test("the full map is used when it is installed, then the standard one, then the overview", () => {
-    const [full, standard] = MAPS.map(map => map.id);
+test("the most detailed installed map is used, then the smaller ones, then the overview", () => {
+    const [full, standard, light] = MAPS.map(map => map.id);
     const types = (local, ids, mode = "local") =>
         candidates({ mode, local, installed: id => ids.includes(id) }).map(c => c.type).join();
     assert.equal(types(AUTO, [full, standard]), "full,standard,overview");
     assert.equal(types(AUTO, [full]), "full,overview");
     assert.equal(types(AUTO, [standard]), "standard,overview");
+    assert.equal(types(AUTO, [light]), "light,overview");
+    assert.equal(types(AUTO, [light, standard, full]), "full,standard,light,overview");
     assert.equal(types(" auto ", []), "overview");
     assert.equal(types(AUTO, [standard], "proxy"), "proxy,standard,overview");
     // A file that the GM chose comes first, also when it is one of the two maps.
@@ -77,7 +80,8 @@ test("the full map is used when it is installed, then the standard one, then the
     assert.equal(types(FULL, [full, standard]), "full,standard,overview");
     assert.equal(types("modules/atlas-overlay-map/golarion.pmtiles", [full, standard]), "full,standard,overview");
     // The full map was removed, but the setting still names it.
-    assert.equal(types(FULL, [standard]), "local,standard,overview");
+    assert.equal(types(FULL, [standard, light]), "standard,light,full,overview");
+    assert.equal(types(FULL, []), "full,overview");
     assert.equal(types("", [full, standard]), "overview", "an empty field asks for the overview");
 });
 
@@ -92,6 +96,49 @@ test("only an unexpected map counts as a fallback", () => {
     assert.equal(fallback("standard", STANDARD, [full, standard]), false);
     assert.equal(fallback("standard", AUTO, [standard], "proxy"), true);
     assert.equal(fallback("proxy", AUTO, [standard], "proxy"), false);
+    // The GM removed the module of the chosen map and has another one.
+    assert.equal(fallback("standard", FULL, [standard]), false);
+    assert.equal(fallback("overview", FULL, []), true);
+});
+
+test("one list stands for the map settings and leaves the stored values as they were", () => {
+    const lang = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
+    const before = globalThis.game, [full, standard, light] = MAPS.map(map => map.id);
+    const localize = key => { assert.ok(lang[key], key); return lang[key]; };
+    const format = (key, data) => localize(key).replace(/\{(\w+)\}/g, (_, name) => { assert.ok(data[name] !== undefined, key); return data[name]; });
+    const own = "https://maps.example/own.pmtiles";
+    // Every setting that a world can have from 0.2.x and 0.3.0.
+    const stored = [
+        ["auto", "local", AUTO], ["auto", "local", " auto "], ["overview", "local", ""], ["overview", "local", undefined],
+        ["full", "local", FULL], ["standard", "local", STANDARD], ["standard", "local", "/modules/atlas-overlay-map-standard/golarion.pmtiles"],
+        ["light", "local", MAPS[2].local], ["local", "local", own], ["local", "local", LEGACY], ["proxy", "proxy", AUTO], ["direct", "direct", own]
+    ];
+    for (const [choice, mode, local] of stored) assert.equal(chosenMap({ mode, local }), choice, `${mode} ${local}`);
+
+    // Choosing an entry writes settings that show the same entry again.
+    for (const choice of [AUTO, "full", "standard", "light", "overview", "proxy", "direct"])
+        for (const local of [AUTO, own, FULL, ""]) assert.equal(chosenMap(settingsFor(choice, { local })), choice);
+    assert.deepEqual(settingsFor(AUTO, { local: own }), { mode: "local", local: AUTO });
+    assert.deepEqual(settingsFor("standard", { local: own }), { mode: "local", local: STANDARD });
+    assert.deepEqual(settingsFor("overview", { local: own }), { mode: "local", local: "" });
+    // The own file stays, also as the backup of an online source.
+    assert.deepEqual(settingsFor("local", { local: own }), { mode: "local", local: own });
+    assert.deepEqual(settingsFor("proxy", { local: own }), { mode: "proxy", local: own });
+
+    try {
+        globalThis.game = { i18n: { localize, format } };
+        const source = type => lang["ATLAS.source." + type];
+        const describe = (choice, ids, from = AUTO) => describeChoice(choice, { ...settingsFor(choice, { local: from }), installed: id => ids.includes(id) });
+        assert.ok(describe(AUTO, [light, standard]).includes(source("standard")));
+        assert.equal(describe(AUTO, []), lang["ATLAS.mapPicker.none"]);
+        assert.equal(describe("full", [full]), lang["ATLAS.mapPicker.about.full"]);
+        assert.ok(describe("full", [light]).endsWith(`: ${source("light")}.`), "the map that is really drawn");
+        assert.ok(describe("full", []).endsWith(`: ${source("overview")}.`));
+        assert.ok(describe("proxy", [standard]).endsWith(`: ${source("standard")}.`));
+        assert.ok(describe("proxy", [], "").endsWith(`: ${source("overview")}.`));
+        assert.equal(describe("local", [standard], own), lang["ATLAS.mapPicker.about.local"]);
+        for (const choice of ["overview", "light", "standard", "direct"]) assert.ok(describe(choice, [light, standard]));
+    } finally { globalThis.game = before; }
 });
 
 test("overview PMTiles decodes at both ends of the zoom range", async () => {
@@ -210,6 +257,7 @@ test("the settings say which map is drawn, from which build, and why", () => {
         // Without an open scene the row names the map that the next one will use.
         assert.deepEqual(describe(AUTO, [standard]).notes, [lang["ATLAS.mapInfo.idle"]]);
         assert.match(describe(AUTO, [standard]).map, /^Standard map/);
+        assert.match(describe(FULL, []).map, /^Offline overview/, "the full map was removed");
         assert.deepEqual(describe(AUTO, [full], { state: "loading", type: "full" }).notes, [lang["ATLAS.mapInfo.loading"]]);
         assert.deepEqual(describe(AUTO, [full], { state: "failed" }).notes, [lang["ATLAS.notification.mapLoadError"]]);
     } finally { globalThis.game = before; }
@@ -292,8 +340,7 @@ test("the GM learns how to restore the full map, players get the short notice", 
     assert.equal(fallbackMessage("overview", false), "ATLAS.notification.fallback");
     assert.equal(fallbackMessage("local", true), "ATLAS.notification.fallback");
     const text = lang["ATLAS.notification.overview"];
-    assert.ok(text.includes(lang["ATLAS.settings.mapSource.name"]));
-    assert.ok(text.includes(lang["ATLAS.settings.mapTilesUrl.name"]));
+    assert.ok(text.includes(`${lang["ATLAS.mapPicker.name"]} setting`));
 });
 
 test("style rewrites assets to the proxy and refuses unrelated layers", () => {
@@ -527,30 +574,97 @@ test("changing scenes during preparation cancels the request without fallback", 
     assert.deepEqual(steps,["loading proxy"]);
 });
 
+test("another map is drawn without a reload, in the same place and after unsaved work", async t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const steps = [], windows = new Map(), views = [];
+    let load, failing = false;
+    const engine = { Map: class {
+        keyboard = { disable() {} };
+        dragRotate = { disable() {} };
+        on() {}
+        once(_name, fn) { load = fn; }
+        getCenter() { return [12, 14]; }
+        getZoom() { return 7; }
+    }};
+    const settings = (local, mode = "local") => ({ mode, local, installed: () => true });
+    const session = new MapSession({}, settings(FULL), (_map, _lookup, view) => {
+        views.push(view);
+        return { is2D: true, dialogs: { windows }, destroy: () => steps.push("destroy") };
+    }, (state, type) => steps.push(type ? `${state} ${type}` : state), async () => { if (failing) throw Error("gone"); return { engine }; });
+    const settle = () => new Promise(resolve => setImmediate(resolve));
+    const taken = () => steps.splice(0);
+    await session.start();
+    load();
+    assert.deepEqual(taken(), ["loading full", "ready full"]);
+
+    session.change(settings(STANDARD));
+    await settle();
+    load();
+    assert.deepEqual(taken(), ["destroy", "loading standard", "ready standard"]);
+    assert.deepEqual(views.at(-1), { center: [12, 14], zoom: 7, is2D: true });
+    assert.equal(session.settings.local, STANDARD);
+
+    // An open window keeps the old map, and the notice comes once.
+    windows.set("draft", {});
+    session.change(settings(""));
+    t.mock.timers.tick(500);
+    t.mock.timers.tick(500);
+    assert.deepEqual(taken(), ["waiting"]);
+    assert.equal(session.settings.local, STANDARD);
+    // The last choice counts.
+    session.change(settings("", "proxy"));
+    windows.clear();
+    t.mock.timers.tick(500);
+    await settle();
+    load();
+    assert.deepEqual(taken(), ["destroy", "loading proxy", "ready proxy"]);
+
+    // A choice also helps after every map has failed, and does nothing in a closed scene.
+    failing = true;
+    session.change(settings(""));
+    await settle();
+    assert.deepEqual(taken(), ["destroy", "loading overview", "failed"]);
+    failing = false;
+    session.change(settings(AUTO));
+    await settle();
+    load();
+    assert.deepEqual(taken(), ["loading full", "ready full"]);
+    assert.deepEqual(views.at(-1), { center: [12, 14], zoom: 7, is2D: true });
+    windows.set("draft", {});
+    session.change(settings(""));
+    session.close();
+    windows.clear();
+    t.mock.timers.tick(1000);
+    session.change(settings(""));
+    await settle();
+    assert.deepEqual(taken(), ["waiting", "destroy"]);
+});
+
 const manifest = path => JSON.parse(readFileSync(new URL("../" + path, import.meta.url)));
 
-test("Foundry offers the standard map module, and the full one stays optional", () => {
-    const main = manifest("module.json"), map = manifest("map-module/standard.json"), full = manifest("map-module/full.json");
+test("Foundry offers the standard map module, and the settings lead to the others", () => {
+    const main = manifest("module.json"), map = manifest("map-module/standard.json"), full = manifest("map-module/full.json"), light = manifest("map-module/light.json");
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     const offered = main.relationships.recommends.find(m => m.id === map.id);
     // Foundry 13 keeps 0.2.2. It never installs a module with a higher minimum.
-    for (const { compatibility } of [main, map, full]) assert.equal(compatibility.minimum, "14");
+    for (const { compatibility } of [main, map, full, light]) assert.equal(compatibility.minimum, "14");
     assert.equal(offered.manifest, map.manifest);
     assert.ok(offered.reason);
     // As a requirement it would block module settings in worlds that do not enable it.
     assert.ok(!main.relationships.requires.some(m => m.id === map.id));
-    // Nothing in Foundry leads to the full map, so the README has its link.
-    assert.ok(!JSON.stringify(main.relationships).includes(full.manifest));
-    assert.ok(readme.includes(full.manifest));
-    assert.deepEqual(MAPS.map(({ type, id }) => [type, id]), [["full", full.id], ["standard", map.id]]);
+    // Foundry ticks every recommended module that is missing. One map is enough,
+    // so the others are only in the README and in the settings.
+    assert.equal(main.relationships.recommends.length, 1);
+    for (const { manifest } of [map, full, light]) assert.ok(readme.includes(manifest));
+    assert.deepEqual(MAPS.map(({ type, id, manifest }) => [type, id, manifest]),
+        [["full", full.id, full.manifest], ["standard", map.id, map.manifest], ["light", light.id, light.manifest]]);
     // The maps have their own release. "latest" always points at the code.
-    const links = [map.manifest, map.download, full.manifest, full.download];
+    const links = [map, full, light].flatMap(({ manifest, download }) => [manifest, download]);
     for (const url of links) assert.match(url, /\/releases\/download\/map\//);
-    assert.equal(new Set(links).size, 4);
+    assert.equal(new Set(links).size, 6);
     assert.ok(main.manifest.includes("/releases/latest/"));
     const lang = manifest("languages/en.json");
     assert.ok(lang["ATLAS.notification.overview"].includes(map.title));
-    assert.ok(lang["ATLAS.settings.mapTilesUrl.hint"].includes(map.title));
     assert.ok(lang["ATLAS.settings.mapTilesUrl.hint"].includes(`"${AUTO}"`));
     for (const { type } of MAPS) assert.ok(lang["ATLAS.source." + type]);
 });
@@ -603,7 +717,7 @@ test("the full map builder copies one Wiki build unchanged and resumes a broken 
     }
 });
 
-test("the standard map drops the two deepest levels outside cities and keeps the rest", async () => {
+test("the smaller maps drop the deepest levels outside cities and keep every name", async () => {
     const dir = mkdtempSync(join(tmpdir(), "atlas-map-")), full = join(dir, "full"), out = join(dir, "standard");
     const { archive, files, tiles, id } = wikiBuild(), signal = new AbortController().signal;
     const save = (file, content) => {
@@ -612,9 +726,11 @@ test("the standard map drops the two deepest levels outside cities and keeps the
     };
     const at = (lng, lat, z) => [z, Math.floor((lng + 180) / 360 * 2 ** z),
         Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * 2 ** z)];
-    const box = (lng, lat, size) => ({ timed: [{ bbox: [lng, lat, lng + size, lat + size] }] });
+    const box = (lng, lat, size) => ({ label: "Area", timed: [{ bbox: [lng, lat, lng + size, lat + size] }] });
+    const place = (label, ...bbox) => ({ label, timed: [{ bbox }] });
     const search = [{ category: "districts", entries: [box(-0.2, 30.8, 0.01), box(-28, 43.9, 0.01)] },
-        { category: "locations", entries: [box(60, 10, 0)] }, { category: "regions", entries: [box(60, 10, 20)] }];
+        // The names are the contents of the tiles below. The last two places share a name, and with it one box.
+        { category: "locations", entries: [place("north west", 60, 10), place("root", 100, 20), place("nowhere", 100, 20), place("south west", 120, -20, 140, 5)] }, { category: "regions", entries: [box(60, 10, 20)] }];
     try {
         for (const file of Object.keys(files).filter(f => !f.startsWith("golarion"))) save(file, files[file]);
         for (const file of ["LICENSE.txt", "NOTICE.md"]) save(file, readFileSync(new URL("../map-module/" + file, import.meta.url)));
@@ -628,18 +744,25 @@ test("the standard map drops the two deepest levels outside cities and keeps the
             // One entry for equal tiles on both sides of the border between the levels.
             { ...c, tileId: level15 - 2, runLength: 4 },
             { ...a, tileId: zxyToTileId(...town) }, { ...b, tileId: zxyToTileId(...at(60, 10, 15)) },
-            { ...c, tileId: zxyToTileId(...city) - 1, runLength: 3 }, { ...b, tileId: zxyToTileId(...village) }]
+            { ...c, tileId: zxyToTileId(...city) - 1, runLength: 3 }, { ...b, tileId: zxyToTileId(...village) },
+            // Around one place the root tile has the name already, at the other it comes on level 13.
+            { ...a, tileId: zxyToTileId(...at(100, 20, 14)) }, { ...c, tileId: zxyToTileId(...at(120, 5, 13)) }]
             .sort((x, y) => x.tileId - y.tileId);
         small.head[101] = 16;
         writeArchive(join(full, "golarion.pmtiles"), small, deep);
         small.close();
         rmSync(join(full, "small.pmtiles"));
 
-        await promisify(execFile)(process.execPath, [fileURLToPath(new URL("../build/standard-map.mjs", import.meta.url)), full, out]);
-        const bytes = readFileSync(join(out, "golarion.pmtiles"));
-        const map = new PMTiles({ getKey: () => "standard", getBytes: async (o, n) => ({ data: slice(bytes, o, Math.min(n, bytes.length - o)) }) },
-            undefined, inflateTile);
-        const tile = async place => { const found = await map.getZxy(...place, signal); return found && Buffer.from(found.data).toString(); };
+        const make = (name, out) => promisify(execFile)(process.execPath, [fileURLToPath(new URL("../build/smaller-map.mjs", import.meta.url)), name, full, out]);
+        const open = out => {
+            const bytes = readFileSync(join(out, "golarion.pmtiles"));
+            const map = new PMTiles({ getKey: () => out, getBytes: async (o, n) => ({ data: slice(bytes, o, Math.min(n, bytes.length - o)) }) },
+                undefined, inflateTile);
+            return { map, tile: async place => { const found = await map.getZxy(...place, signal); return found && Buffer.from(found.data).toString(); } };
+        };
+        await assert.rejects(make("tiny", out), /Usage/);
+        assert.doesNotMatch((await make("standard", out)).stdout, /Details/, "level 14 has every name");
+        const { map, tile } = open(out);
         const [root, north, south] = tiles.map(String);
         assert.equal((await map.getHeader()).maxZoom, 16);
         assert.equal(await tile([0, 0, 0]), root);
@@ -653,7 +776,23 @@ test("the standard map drops the two deepest levels outside cities and keeps the
         const made = JSON.parse(readFileSync(join(out, "module.json"))), source = manifest("map-module/standard.json");
         assert.deepEqual(made, { ...source, version: "2026.12.22", flags: { "atlas-overlay": { build: id } } });
         // The license of the map asks for a note of the changes.
-        assert.match(String(readFileSync(join(out, "NOTICE.md"))).replace(/\s+/g, " "), new RegExp(`Changes in the standard map \\(\`${source.id}\`\\) only:`));
+        const notice = String(readFileSync(join(out, "NOTICE.md"))).replace(/\s+/g, " ");
+        assert.match(notice, new RegExp(`Changes in the standard map \\(\`${source.id}\`\\) only:`));
+
+        // The light map keeps levels 0-12, the cities and the names that come later.
+        const small2 = join(dir, "light"), { stdout } = await make("light", small2), light = open(small2);
+        assert.deepEqual([...stdout.matchAll(/Details around (.+?),/g)].map(match => match[1]), ["north west", "south west"]);
+        assert.equal((await light.map.getHeader()).maxZoom, 16);
+        assert.equal(await light.tile([0, 0, 0]), root);
+        assert.equal(await light.tile(town), root);
+        assert.equal(await light.tile(city), south);
+        assert.equal(await light.tile(at(60, 10, 14)), north);
+        assert.equal(await light.tile(village), north);
+        assert.equal(await light.tile(at(120, 5, 13)), south);
+        for (const place of [at(100, 20, 14), [15, 0, 0]]) assert.equal(await light.tile(place), undefined, "level " + place[0]);
+        const { id: lightId } = manifest("map-module/light.json");
+        assert.equal(JSON.parse(readFileSync(join(small2, "module.json"))).id, lightId);
+        assert.match(notice, new RegExp(`Changes in the light map \\(\`${lightId}\`\\) only:`));
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -696,6 +835,7 @@ test("the release check follows the links that Foundry uses", async () => {
     const read = file => JSON.parse(readFileSync(new URL("../" + file, import.meta.url), "utf8"));
     const main = read("module.json"), tag = "v" + main.version;
     const [map, full] = ["standard", "full"].map(name => ({ ...read(`map-module/${name}.json`), version: "2026.12.22" }));
+    assert.deepEqual(mapNames.map(name => read(`map-module/${name}.json`).id).sort(), MAPS.map(({ id }) => id).sort());
     const check = (tag, stage) => checkRelease(main, [map, full], tag, stage);
     const attached = name => `https://github.com/lunar-len/atlas-overlay/releases/download/${tag}/${name}`;
     const saved = globalThis.fetch, files = new Map();

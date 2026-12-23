@@ -1,11 +1,13 @@
 // Checks the links that Foundry follows to install the module and its maps.
-// node build/check-release.mjs v0.3.0             the version and both map modules
+// node build/check-release.mjs v0.3.0             the version and the map modules
 // node build/check-release.mjs v0.3.0 --attached  also the files of this release
 // node build/check-release.mjs v0.3.0 --latest    also the links in module.json, once it is the latest release
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-// `maps` are the manifests of the map modules, also those that only the README links to.
+export const mapNames = ["standard", "light", "full"];
+
+// `maps` are the manifests of the map modules, also those that Foundry does not offer.
 export async function checkRelease(manifest, maps, tag, stage) {
     const { id, version } = manifest;
     if (tag.replace(/^v\.?/, "") !== version) throw Error(`Tag ${tag} does not match version ${version} in module.json`);
@@ -42,7 +44,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const [tag, stage] = process.argv.slice(2);
     if (!tag || ![undefined, "--attached", "--latest"].includes(stage)) throw Error("Usage: check-release.mjs <tag> [--attached | --latest]");
     const read = file => JSON.parse(readFileSync(new URL("../" + file, import.meta.url), "utf8"));
-    const maps = ["standard", "full"].map(name => read(`map-module/${name}.json`));
+    const maps = mapNames.map(name => read(`map-module/${name}.json`));
     for (const { id, version, download, size } of await checkRelease(read("module.json"), maps, tag, stage))
         console.log(`${id} ${version}: ${download}, ${size} bytes`);
 }

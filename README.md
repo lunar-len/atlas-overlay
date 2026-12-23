@@ -4,8 +4,8 @@ An interactive 3D globe / 2D map overlay for **Foundry Virtual Tabletop v14**.
 Drape a vector world map over any scene, drop persistent markers, draw measured
 paths, and ping locations for the whole party to see.
 
-The Golarion map works out of the box and comes in two sizes, see
-[Map size](#map-size). Advanced users can stream the latest map from
+The Golarion map works out of the box and comes in three sizes, see
+[Choosing a map](#choosing-a-map). Advanced users can stream the latest map from
 PathfinderWiki instead, or supply their own file.
 
 > **Updating from 0.2.x?** Back up your world first. The map is now a module of
@@ -64,28 +64,40 @@ PathfinderWiki instead, or supply their own file.
 
 2. Foundry offers two more modules, **libWrapper** and **Atlas Overlay: Golarion
    Map**. Keep both ticked. The map is about 100 MB, so give it a few minutes.
+   If you want the light or the full map instead, untick the map here and see
+   [Choosing a map](#choosing-a-map).
 3. Open your world and enable **Atlas Overlay** and **libWrapper** under
    **Manage Modules**. The map module works without being enabled.
 
 No other setup is needed.
 
-### Full map (optional)
+### Choosing a map
 
-The standard map has every place of the Wiki map. The two maps look the same until
-you zoom in very close outside the marked districts and landmarks. There the
-standard map draws slightly simpler lines and repeats fewer names of large
-regions. If you want an exact copy of the Wiki map and have 715 MB to spare,
-install the full map the same way, with this **Manifest URL**:
+You need one map. Atlas uses the one that is installed, without any setup, and it
+does not have to be enabled in the world.
 
-```
-https://github.com/lunar-len/atlas-overlay/releases/download/map/atlas-overlay-map.json
-```
+| Map | What you get | Zoom levels | Download | On disk |
+| --- | --- | --- | --- | --- |
+| Overview, included in Atlas | All of Golarion with its nations and most cities, as of May 2026. About a thousand smaller places are missing, and coastlines and cities turn into rough shapes when you zoom in. | 0–5 | 10 MB with Atlas | 12 MB with Atlas |
+| **Light** | The current map with every place and detailed cities. Between the cities the lines are simpler, and names of forests and mountains repeat less often. | 0–12, cities up to 16 | 63 MB | 93 MB |
+| **Standard** (recommended) | The same, but it differs from the full map only when you zoom in very close outside the cities. | 0–14, cities up to 16 | 101 MB | 220 MB |
+| **Full** | An exact copy of the PathfinderWiki map with every detail everywhere. | 0–16 | 211 MB | 715 MB |
 
-Atlas uses the full map as soon as it is installed. There is nothing to set up,
-and it does not have to be enabled. You can then uninstall **Atlas Overlay:
-Golarion Map** to save space. Foundry may offer it again when Atlas Overlay is
-updated: untick it there. To go back, install the standard map again and
-uninstall the full one.
+Foundry offers the standard map together with Atlas. Install another one like any
+module, with its address in **Manifest URL**:
+
+- Light:
+  `https://github.com/lunar-len/atlas-overlay/releases/download/map/atlas-overlay-map-light.json`
+- Standard:
+  `https://github.com/lunar-len/atlas-overlay/releases/download/map/atlas-overlay-map-standard.json`
+- Full:
+  `https://github.com/lunar-len/atlas-overlay/releases/download/map/atlas-overlay-map.json`
+
+The settings of Atlas have buttons that copy these addresses. When you change to
+another map, uninstall the old one to save space. Foundry may offer the standard
+map again when Atlas Overlay is updated: untick it there if you use another one.
+If several maps are installed, Atlas takes the most detailed one. To use another,
+choose it in the list, see [Map settings](#map-settings).
 
 ### Manual
 
@@ -93,10 +105,11 @@ uninstall the full one.
    [latest release](https://github.com/lunar-len/atlas-overlay/releases/latest)
    and extract it into `<FoundryUserData>/Data/modules/atlas-overlay/`.
 2. Download one of the maps from the
-   [map release](https://github.com/lunar-len/atlas-overlay/releases/tag/map).
-   Extract `atlas-overlay-map-standard.zip` into
-   `<FoundryUserData>/Data/modules/atlas-overlay-map-standard/`, or the full map
-   `atlas-overlay-map.zip` into `<FoundryUserData>/Data/modules/atlas-overlay-map/`.
+   [map release](https://github.com/lunar-len/atlas-overlay/releases/tag/map) and
+   extract it into a folder of the same name in `<FoundryUserData>/Data/modules/`:
+   `atlas-overlay-map-standard.zip` into `atlas-overlay-map-standard/`,
+   `atlas-overlay-map-light.zip` into `atlas-overlay-map-light/`, or the full map
+   `atlas-overlay-map.zip` into `atlas-overlay-map/`.
 3. Install [libWrapper](https://foundryvtt.com/packages/lib-wrapper), restart
    Foundry and enable both modules in your world.
 
@@ -118,33 +131,30 @@ version.
   and also when you update from an older version: keep it ticked and choose the
   automatic installation. Without it, Atlas shows the included overview (zoom
   levels 0–5).
-- **Atlas Overlay: Golarion Map (Full)** (optional) — replaces the standard map,
-  see [Full map](#full-map-optional).
+- **Atlas Overlay: Golarion Map (Light)** or **(Full)** (optional) — a smaller or
+  larger map instead of the standard one, see [Choosing a map](#choosing-a-map).
 
 ### Map size
 
-| | Zoom levels | Download | On disk |
-| --- | --- | --- | --- |
-| Overview, included in Atlas Overlay | 0–5 | 10 MB with Atlas | 12 MB with Atlas |
-| **Golarion Map** (standard) | 0–14, cities up to 16 | 101 MB | 220 MB |
-| **Golarion Map (Full)** | 0–16 | 211 MB | 715 MB |
-| For comparison: 0.2.2 with its map | 0–12 | 169 MB | 251 MB |
-
-Both maps come from the same PathfinderWiki build and have the same 2,754 places,
-names, icons and article links. The full map is so large because of its two
-deepest levels: they take about 475 of the 715 MB, mostly for wilderness that
-looks the same one level up. The standard map keeps them only around city
-districts, landmarks and other small named areas, and enlarges level 14 elsewhere.
+The light, the standard and the full map come from the same PathfinderWiki build
+and have the same 2,754 places, names, icons and article links. The full map is so
+large because of its deepest levels: the last two take about 475 of the 715 MB,
+mostly for wilderness that looks the same one level up. The smaller maps keep these
+levels only around city districts, landmarks and other small named areas, and
+enlarge the last common level elsewhere: 14 in the standard map, 12 in the light
+one. For comparison, 0.2.2 with its map (levels 0–12) took 169 MB to download and
+251 MB on disk.
 
 Allow for the download and the installed size together while Foundry installs a
-map: about 330 MB for the standard one and 1 GB for the full one. The files are on
-the server only: players load just the parts of the map they look at. The maps are
-modules of their own, so updates of Atlas Overlay stay around 10 MB.
+map: about 160 MB for the light one, 330 MB for the standard one and 1 GB for the
+full one. The files are on the server only: players load just the parts of the map
+they look at. The maps are modules of their own, so updates of Atlas Overlay stay
+around 10 MB.
 
 Some Foundry hosts limit the space for modules. The smallest plan of The Forge has
-[500 MB of game data](https://forge-vtt.com/plans), so use the standard map there.
-Atlas 0.3.0 has not been tested on The Forge yet: please report what you find.
-If even the standard map is too much, skip the map module and use the overview.
+[500 MB of game data](https://forge-vtt.com/plans), so use the light or the standard
+map there. Atlas has not been tested on The Forge yet: please report what you find.
+If even the light map is too much, skip the map modules and use the overview.
 
 ---
 
@@ -229,21 +239,25 @@ sees every name.
 
 ---
 
-## Map Tiles
+## Map settings
 
-Atlas picks the best installed map by itself: the full one, otherwise the standard
-one, otherwise the included overview. None of them needs an Internet connection.
-To use another source, choose
-**Module Settings → Atlas Overlay → Map Source** for the world, save and reload
-each client. **Current Map** in the same settings shows which map is drawn, its
-size and the PathfinderWiki build. Each client handles outages independently, so a
-player may see a different level of detail.
+The GM chooses the map of the world in **Module Settings → Atlas Overlay →
+Golarion Map**. After **Save** every client changes to it at once and stays in the
+same place. If somebody is drawing a path or has an Atlas window open, the map
+changes when they finish. **Current Map** below the list shows what is drawn now
+and from which PathfinderWiki build. Each client handles outages independently, so
+a player may see a different level of detail.
 
-| Map Source | Behavior |
+| Golarion Map | Behavior |
 | --- | --- |
-| Map on this server | Default. Uses **Map File**. The value `auto` stands for the installed Golarion map. A file that you choose there comes before it, and an empty field means the built-in overview. |
+| Automatic (recommended) | Default. The installed map, and the most detailed one if there are several: full, standard, light. Without any of them, the included overview. |
+| Full, Standard, Light | This map, if it is installed. If you remove it later, Atlas takes another installed one. |
+| Offline overview | The rough map that comes with Atlas. |
+| Own map file | A PMTiles file of your own. Choose it in **Map File**, which appears below. |
 | PathfinderWiki via server proxy (advanced) | Always the latest Wiki map. Configure the reverse proxy first. The default **PathfinderWiki Proxy** path is `/atlas-map/` on the Foundry origin. |
-| PathfinderWiki direct (advanced) | Requests map assets from the Wiki in each player's browser. Requires CORS and access to the Content-Range header. If blocked, use the proxy or local mode. |
+| PathfinderWiki direct (advanced) | Requests map assets from the Wiki in each player's browser. Requires CORS and access to the Content-Range header. If blocked, use the proxy or an installed map. |
+
+All but the last two work without an Internet connection.
 
 The proxy is installed separately. See the [server examples and Russian setup guide](https://github.com/lunar-len/atlas-overlay/tree/main/server)
 or the server ZIP for Nginx, Caddy and a Node.js connectivity check.
@@ -251,7 +265,7 @@ or the server ZIP for Nginx, Caddy and a Node.js connectivity check.
 When opening a scene online, Atlas reads the current build ID and requests
 the style, fonts, sprites, article links and PMTiles ranges for that build.
 A browser cache of up to 48 MiB stores tile ranges by version. A failed
-connection tries the map on this server, then the included Golarion
+connection tries the maps on this server, then the included Golarion
 overview (detail levels 0–5). Finish drafts and close Atlas dialogs if the
 overlay is waiting to switch. Reopen the scene to retry the primary source.
 
@@ -264,15 +278,17 @@ Keep your files outside the module folders, because updates replace them.
 **Updating from 0.2.x:** the map moved from the module into the Golarion Map
 module, and the update removes the old copy. Accept the module that Foundry
 offers during the update. It does not have to be enabled in the world. Worlds
-with their own map file keep it. The standard and the full map change only with
-updates of their modules, the overview with updates of Atlas Overlay.
+with their own map file keep it. The maps change only with updates of their
+modules, the overview with updates of Atlas Overlay.
 
 ### Development checks
 
 With Node.js 22 or newer and Python 3.10+ run `npm test`. For a browser check, run
 `python tests/preview.py` and open the printed URL. Add `?source=proxy`
 to simulate a missing relay or `?source=direct&full` to try the Wiki with
-a full local fallback at the legacy path. Run `python tests/fixture.py`
+a full local fallback at the legacy path. `?map=light`, `standard` or `full` draws
+that map from `dist/`, and `&at=0.5,30,0` opens it at a zoom, latitude and
+longitude. Run `python tests/fixture.py`
 and use `?source=proxy&fixture` for the split MLT example. The preview uses a simulated
 Foundry scene. In Foundry itself, verify as GM and player in separate
 sessions, change Wiki Link Access, revoke journal access, create markers,
@@ -284,14 +300,14 @@ to build the two release ZIPs. The vendoring step verifies the pinned npm
 package. Without it, `python build/package.py` creates a preview that can
 fetch the integrity-checked MapLibre 6 package from registry.npmjs.org
 on first online use in a secure context (HTTPS or localhost). Restrictive
-content policies may block this. Both Golarion Map modules need MapLibre 6 too.
+content policies may block this. The Golarion Map modules need MapLibre 6 too.
 The overview and MVT maps use the included MapLibre 5.
-To build the two map modules, run `node build/full-map.mjs`, then
-`node build/standard-map.mjs`, then `python build/package.py --map`. The first
-step downloads the current Wiki build (about 710 MB) into `dist/map`, continues
+To build the map modules, run `node build/full-map.mjs`, then
+`node build/smaller-map.mjs standard` and `node build/smaller-map.mjs light`, then
+`python build/package.py --map`. The first step downloads the current Wiki build (about 710 MB) into `dist/map`, continues
 an interrupted download and unpacks every tile once to check it. Do not run it
-more often than you need a new map: the Wiki is run by volunteers. The second
-step makes the standard map from it in `dist/map-standard`.
+more often than you need a new map: the Wiki is run by volunteers. The next two
+steps make the smaller maps from it in `dist/map-standard` and `dist/map-light`.
 Use `node build/overview.mjs path/to/golarion.pmtiles` to rebuild the
 overview from a compatible single-file MVT snapshot.
 

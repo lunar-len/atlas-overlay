@@ -11,7 +11,7 @@
 3. Для **Caddy** подключи `atlas-caddy.conf` через `import` внутри сайта Foundry. Путь `/atlas-map/*` должен обрабатываться до общего правила Foundry. Если уже используешь `handle` или `route`, проверь порядок в итоговой конфигурации. Выполни `caddy validate --config /etc/caddy/Caddyfile` перед применением.
 4. Сохрани существующие правила входа, TLS и WebSocket для Foundry. Примеры ограничивают адрес назначения и пути, но сами не проверяют авторизацию игроков. Если сервер публичный, учти доступ к этому маршруту и свои ограничения трафика.
 5. Если этой же картой пользуется Foundry на твоём компьютере, она обращается к серверу с другого адреса. Примеры разрешают `http://localhost:30000`. Для другого порта поменяй адрес в `Access-Control-Allow-Origin`, а если локальная Foundry не нужна, удали эти строки. В настройках локальной Foundry укажи полный адрес, например `https://foundry.example.org/atlas-map/`.
-6. В **Module Settings → Atlas Overlay** укажи **Map Source → PathfinderWiki via server proxy (advanced)** и **PathfinderWiki Proxy → /atlas-map/**. Сохрани настройки и перезагрузи страницу у ГМа и игроков.
+6. В **Module Settings → Atlas Overlay** выбери в списке **Golarion Map** (**Карта Голариона**) вариант **PathfinderWiki via server proxy (advanced)** (**PathfinderWiki через прокси сервера (для опытных)**) и укажи **PathfinderWiki Proxy → /atlas-map/**. Сохрани настройки. Карта сменится у ГМа и игроков без перезагрузки страницы.
 
 ## Проверка
 

@@ -14,7 +14,8 @@ export function sourceLabel(type) {
 // Describe the map of the open scene, or the one that the next scene will use.
 export function describeMap(settings, { state, type, version, maxZoom } = {}) {
     const text = (key, data) => game.i18n.format("ATLAS.mapInfo." + key, data);
-    const map = candidates(settings).find(c => !type || c.type === type);
+    // The setting may still name a map whose module was removed.
+    const map = candidates(settings).find(c => type ? c.type === type : !c.id || settings.installed(c.id));
     const parts = [sourceLabel(map.type)], notes = [];
     if (map.type === "local") {
         parts.push(plainPath(map.local));
