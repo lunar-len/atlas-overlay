@@ -14,7 +14,7 @@ All notable changes to Atlas Overlay are documented here.
 - The map in that module is a complete copy of the current PathfinderWiki map
   from December 2026 instead of May 2026. It has 2,754 places instead of 2,004,
   district borders and zoom levels up to 16 instead of 12. It takes 211 MB to
-  download and 714 MB on disk.
+  download and 715 MB on disk.
 - The PathfinderWiki proxy is optional and meant for advanced users. Added Nginx
   and Caddy examples and a connectivity check in the server package. The examples
   also let a Foundry on the GM's own computer read the map through the server.
@@ -39,12 +39,12 @@ All notable changes to Atlas Overlay are documented here.
 - Worlds updated from 0.2.x no longer point at the map file that the update
   removed. They use the new map module, and the GM is told how to install it if
   it is missing.
-
 - Alt-click opens PathfinderWiki from the Foundry desktop app again. The article
   opens in the system browser. If a browser blocks the new tab, Atlas shows a
   window with an ordinary link instead of an error.
 - The marker and path managers stay open after you pan to, edit or delete an
   item. If a manager covers the middle of the map, the item is centered beside it.
+- Alt-click opens the right article when its name contains an apostrophe.
 - Names of markers, pins, tokens and paths no longer pile up when zoomed out.
   Like the names on the map itself, they hide when there is no room and return
   as you zoom in. Icons and lines stay visible.

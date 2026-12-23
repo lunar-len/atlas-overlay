@@ -7,9 +7,9 @@ paths, and ping locations for the whole party to see.
 The full Golarion map works out of the box. Advanced users can stream the
 latest map from PathfinderWiki instead, or supply their own file.
 
-> **Pre-release (v0.3.0).** Back up your world before upgrading.
-> For an unpublished build use the supplied ZIP and the manual installation
-> instructions. The manifest URL always points to the latest published release.
+> **Updating from 0.2.x?** Back up your world first. The full map is now a module
+> of its own: accept it when Foundry offers it during the update. See
+> [Map Tiles](#map-tiles) for details.
 
 ---
 
@@ -52,21 +52,30 @@ latest map from PathfinderWiki instead, or supply their own file.
 
 ### Manifest URL (recommended)
 
-In Foundry: **Add-on Modules → Install Module → Manifest URL**
+1. On the setup screen of Foundry open **Add-on Modules → Install Module**, paste
+   this address into **Manifest URL** and press **Install**:
 
-```
-https://github.com/lunar-len/atlas-overlay/releases/latest/download/module.json
-```
+   ```
+   https://github.com/lunar-len/atlas-overlay/releases/latest/download/module.json
+   ```
+
+2. Foundry offers two more modules, **libWrapper** and **Atlas Overlay: Golarion
+   Map**. Keep both ticked. The map is a large download, so give it a few minutes.
+3. Open your world and enable **Atlas Overlay** and **libWrapper** under
+   **Manage Modules**. The map module works without being enabled.
+
+No other setup is needed.
 
 ### Manual
 
-1. Download the latest `module.zip` from the
-   [Releases page](https://github.com/lunar-len/atlas-overlay/releases).
-2. Extract into `<FoundryUserData>/Data/modules/atlas-overlay/`.
-3. For the full map, extract `atlas-overlay-map.zip` from the
+1. Download `module.zip` from the
+   [latest release](https://github.com/lunar-len/atlas-overlay/releases/latest)
+   and extract it into `<FoundryUserData>/Data/modules/atlas-overlay/`.
+2. For the full map, download `atlas-overlay-map.zip` from the
    [map release](https://github.com/lunar-len/atlas-overlay/releases/tag/map)
-   into `<FoundryUserData>/Data/modules/atlas-overlay-map/`.
-4. Enable the module in your world.
+   and extract it into `<FoundryUserData>/Data/modules/atlas-overlay-map/`.
+3. Install [libWrapper](https://foundryvtt.com/packages/lib-wrapper), restart
+   Foundry and enable both modules in your world.
 
 ### Dependencies
 
@@ -198,7 +207,7 @@ Golarion Map module, the overview with updates of Atlas Overlay.
 
 ### Development checks
 
-With Node.js 22 and Python 3.10+ run `npm test`. For a browser check, run
+With Node.js 22 or newer and Python 3.10+ run `npm test`. For a browser check, run
 `python tests/preview.py` and open the printed URL. Add `?source=proxy`
 to simulate a missing relay or `?source=direct&full` to try the Wiki with
 a full local fallback at the legacy path. Run `python tests/fixture.py`
@@ -227,15 +236,17 @@ overview from a compatible single-file MVT snapshot.
 
 ## Acknowledgments
 
-- The [PathfinderWiki mapping project](https://github.com/pf-wikis/mapping)
-  for the Golarion tileset and the rendering layer definitions.
+- The [PathfinderWiki mapping project](https://github.com/pf-wikis/mapping) and
+  its contributors for the map of Golarion and the rendering layer definitions.
+  You can browse the [original map](https://map.pathfinderwiki.com) online. The
+  project does not endorse this module.
 - [Ikaguia/fvtt-globe-map](https://github.com/Ikaguia/fvtt-globe-map) — the
   original Foundry-VTT-on-a-globe concept that inspired this module.
 - [MapLibre](https://maplibre.org),
   [Protomaps PMTiles](https://protomaps.com), and
   [Turf.js](https://turfjs.org) for the rendering and geo stack.
 - Paizo Inc. for the Pathfinder setting, used here under the
-  [Community Use Policy](https://paizo.com/community/communityuse).
+  [Community Use Policy](https://paizo.com/licenses/communityuse).
 
 ### Note on AI assistance
 
@@ -251,8 +262,13 @@ Source code: **MIT** — see [LICENSE](./LICENSE).
 Third-party libraries retain their own licenses; see
 [NOTICE.md](./NOTICE.md) for the full list. The separate Golarion Map module is
 licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
-like the PathfinderWiki map it contains.
+like the PathfinderWiki map it contains: share it free of charge, with credit and
+under the same license.
 
-Pathfinder, Golarion, and related place names are trademarks of Paizo Inc.
-This module is not affiliated with, endorsed, sponsored, or specifically
-approved by Paizo Inc.
+Atlas Overlay uses trademarks and/or copyrights owned by Paizo Inc., used under
+Paizo's Community Use Policy
+([paizo.com/licenses/communityuse](https://paizo.com/licenses/communityuse)). We
+are expressly prohibited from charging you to use or access this content. Atlas
+Overlay is not published, endorsed, or specifically approved by Paizo. For more
+information about Paizo Inc. and Paizo products, visit
+[paizo.com](https://paizo.com).

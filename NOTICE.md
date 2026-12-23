@@ -73,11 +73,11 @@ from [npm](https://www.npmjs.com/package/maplibre-gl/v/6.19.0).
 
 ## Pathfinder / Golarion Intellectual Property
 
-> This module uses trademarks and/or copyrights owned by Paizo Inc., used
+> Atlas Overlay uses trademarks and/or copyrights owned by Paizo Inc., used
 > under Paizo's Community Use Policy
-> (<https://paizo.com/community/communityuse>). We are expressly prohibited
-> from charging you to use or access this content. This module is not
-> published, endorsed, or specifically approved by Paizo Inc. For more
+> (<https://paizo.com/licenses/communityuse>). We are expressly prohibited
+> from charging you to use or access this content. Atlas Overlay is not
+> published, endorsed, or specifically approved by Paizo. For more
 > information about Paizo Inc. and Paizo products, visit <https://paizo.com>.
 
 Pathfinder, the Pathfinder logo, Golarion, and related place names and concepts
