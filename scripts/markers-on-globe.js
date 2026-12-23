@@ -1,4 +1,5 @@
 import { SceneDialogs } from "./dialogs.js";
+import { PlanetLabel } from "./planet-label.js";
 import * as Marker from "./markers/index.js";
 
 // Below this zoom the map itself draws no cities, only names of large regions.
@@ -31,6 +32,7 @@ export class MapMarkers {
         // Path must come before Custom: CustomMarker's RMB falls through to a "create marker"
         // dialog on empty space, which would otherwise eat all right-clicks on paths.
         this.dialogs = new SceneDialogs();
+        this.planetLabel = new PlanetLabel(map);
         this.wiki = new Marker.Wiki(this);
         this.markers = [
             new Marker.Token(this),
@@ -97,7 +99,9 @@ export class MapMarkers {
         // On the globe, MapLibre lowers the zoom towards the poles to keep the
         // planet the same size. Use the size, so that panning hides nothing.
         const shrink = this.is2D ? 1 : Math.cos(this.map.getCenter().lat * Math.PI / 180);
-        const isFar = this.map.getZoom() - Math.log2(shrink) < MIN_ZOOM;
+        const zoom = this.map.getZoom() - Math.log2(shrink);
+        this.planetLabel.update(this.is2D ? Infinity : 512 * 2 ** zoom / Math.PI);
+        const isFar = zoom < MIN_ZOOM;
         if (isFar === this.isFar) return;
         this.isFar = isFar;
         for (const id of this.markers.flatMap(m => m.sceneLayerIDs))

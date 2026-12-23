@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { SceneDialogs } from "../scripts/dialogs.js";
 import { MapMarkers } from "../scripts/markers-on-globe.js";
+import { PlanetLabel } from "../scripts/planet-label.js";
 import { Wiki, Custom, Path, Note, Token } from "../scripts/markers/index.js";
 import { articleUrl, canOpenWiki } from "../scripts/markers/wiki.js";
 import * as markerModule from "../scripts/markers/marker.js";
@@ -623,9 +624,10 @@ test("markers, paths, pins and tokens disappear when the planet is small and ret
         getCanvas: () => Object.assign(new EventTarget(), { style: {} }), getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, right: 1600, top: 0, bottom: 900 }) }),
         getZoom: () => view.zoom, getCenter: () => ({ lng: 0, lat: view.lat }), flyTo: options => { flight = options; },
         getLayer: id => layers.get(id), removeLayer: id => layers.delete(id),
-        addLayer: layer => { assert.ok(!layers.has(layer.id)); layers.set(layer.id, { ...layer, visibility: "visible" }); },
+        addLayer: layer => { assert.ok(!layers.has(layer.id)); layers.set(layer.id, { ...layer, visibility: layer.layout?.visibility ?? "visible" }); },
         setLayoutProperty: (id, key, value) => { assert.equal(key, "visibility"); layers.get(id).visibility = value; changes++; },
-        getSource: id => sources.get(id), addSource: id => sources.set(id, { setData() {} }), removeSource: id => sources.delete(id)
+        getSource: id => sources.get(id), addSource: id => sources.set(id, { setData() {} }), removeSource: id => sources.delete(id),
+        getStyle: () => ({ layers: [...layers.values()] }), getLayoutProperty: (id, key) => layers.get(id).layout?.[key], setPaintProperty() {}
     };
     // The map's own layers and the line being drawn stay.
     for (const id of new Wiki({ map }).layerIDs) layers.set(id, { id, visibility: "visible" });
@@ -635,7 +637,7 @@ test("markers, paths, pins and tokens disappear when the planet is small and ret
     const look = (zoom, lat = 32) => {
         Object.assign(view, { zoom, lat });
         for (const fn of on.move) fn();
-        const ours = [...layers.values()].filter(layer => !kept(layer.id)), shown = ours.filter(layer => layer.visibility === "visible");
+        const ours = [...layers.values()].filter(layer => !kept(layer.id) && layer.id !== "planet-label"), shown = ours.filter(layer => layer.visibility === "visible");
         assert.equal(ours.length, 14);
         assert.ok(shown.length === 0 || shown.length === ours.length, "all together");
         assert.ok([...layers.values()].filter(layer => kept(layer.id)).every(layer => layer.visibility === "visible"));
@@ -666,6 +668,19 @@ test("markers, paths, pins and tokens disappear when the planet is small and ret
         assert.equal(look(1.9), false);
         assert.equal(look(2.1, 80), true);
         markers.toggleProjection();
+        // One name replaces those of the map on a small globe, but never on the flat map.
+        const planet = () => layers.get("planet-label").visibility;
+        assert.equal(planet(), "none");
+        look(0.7);
+        assert.equal(planet(), "visible");
+        markers.toggleProjection();
+        assert.equal(planet(), "none");
+        markers.toggleProjection();
+        assert.equal(planet(), "visible");
+        look(-1.7, 80.9);
+        assert.equal(planet(), "visible");
+        look(-1.6, 80.9);
+        assert.equal(planet(), "none");
 
         // Actions from far out must not end with nothing on the map.
         const custom = markers.markers.find(m => m instanceof Custom);
@@ -688,6 +703,54 @@ test("markers, paths, pins and tokens disappear when the planet is small and ret
         game.settings.get = before.get;
         ui.notifications.info = before.info;
     }
+});
+
+test("a small globe shows one name in the middle instead of the names of the map", () => {
+    const layers = new Map([
+        { id: "ocean", type: "fill", source: "golarion" }, { id: "nations", type: "symbol", source: "golarion" },
+        { id: "off", type: "symbol", source: "golarion", layout: { visibility: "none" } }, { id: "pins", type: "symbol", source: "scene" }
+    ].map(layer => [layer.id, { ...layer, layout: { ...layer.layout } }]));
+    const center = { lng: 0, lat: 0 }, data = [];
+    let zoom = 3, shift, changes = 0;
+    const map = {
+        getStyle: () => ({ layers: [...layers.values()] }), getLayoutProperty: (id, key) => layers.get(id).layout[key],
+        setLayoutProperty: (id, key, value) => { layers.get(id).layout[key] = value; changes++; },
+        addSource() {}, getSource: () => ({ setData: value => data.push(value) }), addLayer: layer => layers.set(layer.id, layer),
+        getCenter: () => center, getZoom: () => zoom, setPaintProperty: (id, key, value) => { assert.deepEqual([id, key], ["planet-label", "text-translate"]); shift = value; }
+    };
+    const label = new PlanetLabel(map), visible = () => [...layers.values()].filter(layer => layer.layout.visibility !== "none").map(layer => layer.id);
+    const update = diameter => { zoom = Math.log2(diameter * Math.PI / 512 * Math.cos(center.lat * Math.PI / 180)); label.update(diameter); };
+
+    update(900);
+    assert.deepEqual(visible(), ["ocean", "nations", "pins"]);
+    assert.equal(changes, 0, "nothing to do on a big globe");
+    update(200);
+    assert.deepEqual(visible(), ["ocean", "pins", "planet-label"]);
+    assert.equal(layers.get("planet-label").layout["text-field"], "Golarion");
+    // The letters shrink with the planet but stay readable, and the word stays on the disc.
+    assert.equal(data.at(-1).properties.size, 30);
+    update(80);
+    assert.equal(data.at(-1).properties.size, 12);
+    update(41);
+    assert.equal(data.at(-1).properties.size, 10);
+
+    // The point never moves, only its shift, which turns with the globe at once.
+    const sent = data.length;
+    const middle = () => [shift[0] / (512 * 2 ** zoom) * 360, 360 / Math.PI * Math.atan(Math.exp(-shift[1] / (512 * 2 ** zoom) * 2 * Math.PI)) - 90];
+    for (const [lng, lat] of [[0, 0], [35, -7], [-179, 60], [179.9, -84]]) {
+        Object.assign(center, { lng, lat });
+        update(41);
+        const [x, y] = middle();
+        assert.ok(Math.abs(x - lng) < 1e-6 && Math.abs(y - lat) < 1e-6, `${lng}, ${lat}`);
+    }
+    assert.equal(data.length, sent);
+
+    // The names come back as they were, also on the flat map.
+    update(327);
+    assert.deepEqual(visible(), ["ocean", "nations", "pins"]);
+    update(100);
+    label.update(Infinity);
+    assert.deepEqual(visible(), ["ocean", "nations", "pins"]);
 });
 
 test("marker, path, pin and token labels hide instead of overlapping", () => {
