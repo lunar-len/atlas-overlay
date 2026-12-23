@@ -20,6 +20,9 @@ All notable changes to Atlas Overlay are documented here.
   them. Its manifest URL is in the settings and in the README.
 - A small globe shows one name, Golarion, instead of the names on the map, which
   covered the planet when you zoomed far out.
+- The scene no longer shows the credits of the map in its corner, where the
+  interface of Foundry covered them. The GM finds them in the module settings under
+  **Current Map** as before, players under the new entry **Map Authors**.
 - Added the world setting **Distance Units**: path lengths in kilometers and meters
   (default) or in miles and feet. Saved paths do not change.
 - Added a Russian interface. The names on the map stay English.

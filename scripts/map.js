@@ -28,7 +28,8 @@ const plan = settings => JSON.stringify([candidates(settings), !!settings.local?
 export function createMap({ engine, style }, container, view) {
     const map = new engine.Map({
         container, hash: "location", center: view?.center ?? [20, 20], zoom: view?.zoom ?? 3,
-        attributionControl: { compact: true }, pitchWithRotate: false, style
+        // The interface of Foundry covers the corners. The settings name the authors.
+        attributionControl: false, pitchWithRotate: false, style
     });
     map.keyboard.disable();
     map.dragRotate.disable();

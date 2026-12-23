@@ -1,6 +1,6 @@
 import { MapMarkers } from "./markers-on-globe.js";
 import { MapSession, fallbackMessage, isFallback, mapSettings, projection } from "./map.js";
-import { addMapInfo, setCurrentMap, sourceLabel } from "./map-info.js";
+import { addMapInfo, registerCredits, setCurrentMap, sourceLabel } from "./map-info.js";
 import { addMapPicker } from "./map-picker.js";
 import { LEGACY, AUTO } from "./tiles/providers.js";
 import { addHooks } from "./hooks.js";
@@ -120,6 +120,7 @@ Hooks.on("renderSettingsConfig", (app, html) => {
 
 // ── Foundry hooks ─────────────────────────────────────────────────────
 Hooks.once("init", registerSettings);
+Hooks.once("setup", registerCredits);
 Hooks.once("ready", addHooks);
 
 Hooks.on("getSceneControlButtons", (controls) => {

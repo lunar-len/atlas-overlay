@@ -45,6 +45,22 @@ export function setCurrentMap(next) {
     for (const row of document.querySelectorAll(".atlas-map-info")) fill(row);
 }
 
+// Players do not see the settings of the world and so not the row below. They get
+// a row of their own with a button that shows who made the map.
+export function registerCredits() {
+    if (game.user.can("SETTINGS_MODIFY")) return;
+    const text = key => game.i18n.localize("ATLAS.credits." + key), { DialogV2 } = foundry.applications.api;
+    game.settings.registerMenu(MODULE_ID, "credits", {
+        name: "ATLAS.credits.name", hint: "ATLAS.credits.hint", label: "ATLAS.credits.show", icon: "fa-solid fa-circle-info", restricted: false,
+        type: class extends DialogV2 {
+            constructor() {
+                super({ window: { title: text("name") }, content: `<p>${text("hint")}</p><p>${credits}</p>`,
+                    buttons: [{ action: "ok", label: text("close") }] });
+            }
+        }
+    });
+}
+
 // The row goes above Map File in the settings window. Only GMs see these settings.
 export function addMapInfo(root) {
     const group = root.querySelector(`[name="${MODULE_ID}.mapLocalFile"]`)?.closest(".form-group");

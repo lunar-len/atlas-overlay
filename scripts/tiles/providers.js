@@ -15,11 +15,11 @@ export const AUTO = "auto";
 export const MAPS = [["full", "atlas-overlay-map"], ["standard", "atlas-overlay-map-standard"], ["light", "atlas-overlay-map-light"]]
     .map(([type, id]) => ({ type, id, local: `pmtiles:///modules/${id}/golarion.pmtiles`,
         manifest: `https://github.com/lunar-len/atlas-overlay/releases/download/map/${id}.json` }));
-const attribution = '<a href="https://map.pathfinderwiki.com/">PathfinderWiki</a> · ' +
+// The license of the map asks for this. Everybody finds it in the settings window.
+export const credits = '<a href="https://map.pathfinderwiki.com/">PathfinderWiki</a> · ' +
     '<a href="https://github.com/pf-wikis/mapping#acknowledgments">Credits</a> · ' +
-    '<a href="https://paizo.com/licenses/communityuse">Paizo CUP</a>';
-// The map shows the short version in its corner, the settings show this one.
-export const credits = attribution + ' · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>';
+    '<a href="https://paizo.com/licenses/communityuse">Paizo CUP</a> · ' +
+    '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>';
 
 export function resolveBase(value, origin = location.origin) {
     if (!value?.trim()) throw Error("Missing proxy address");
@@ -75,7 +75,7 @@ export function wikiStyle(style, base, archive = base + "golarion.pmtiles") {
     // and fonts when the configured URL points at a reverse proxy.
     return {
         version: 8, state: style.state, layers: style.layers, sky: style.sky,
-        sources: { golarion: { type: "vector", encoding: "mlt", sparse: true, attribution,
+        sources: { golarion: { type: "vector", encoding: "mlt", sparse: true,
             url: "pmtiles://" + archive } },
         sprite: base + "sprites/sprites",
         glyphs: base + "fonts/{fontstack}/{range}.pbf",
@@ -156,7 +156,7 @@ async function offline(candidate, signal, renderer) {
     if (h.specVersion !== 3 || h.tileType !== pm.TileType.Mvt) throw Error("Expected a single PMTiles v3 archive with MVT or MLT tiles");
     const style = {
         version: 8, layers: bundledLayers(), sky: { "atmosphere-blend": 0.5 },
-        sources: { golarion: { type: "vector", attribution, url: "pmtiles://" + url } },
+        sources: { golarion: { type: "vector", url: "pmtiles://" + url } },
         sprite: asset(DATA + "sprites"), glyphs: asset(DATA + "fonts") + "/{fontstack}/{range}.pbf",
         transition: { duration: 300, delay: 0 }
     };

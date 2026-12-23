@@ -33,7 +33,10 @@ globalThis.fetch = async (_url, { headers }) => {
 globalThis.maplibregl = { addProtocol() {}, Map: class {
     keyboard = { disable() {} };
     dragRotate = { disable() {} };
-    constructor({ container, style }) { maps.push(this); Object.assign(this, { container, url: style.sources.golarion.url }); }
+    constructor({ container, style, attributionControl }) {
+        maps.push(this);
+        Object.assign(this, { container, attributionControl, url: style.sources.golarion.url });
+    }
     on() {}
     once() {}
     remove() { this.removed = true; }
@@ -183,6 +186,34 @@ test("the settings copy the links of the maps that are not installed", async () 
     assert.deepEqual(copied, [MAPS[0].manifest, MAPS[2].manifest]);
     world({}, ["full", "standard", "light"]);
     assert.equal(openSettings().root.querySelector(".atlas-more-maps").hidden, true);
+});
+
+test("everybody can see who made the map, but not on top of the scene", async t => {
+    world();
+    t.after(() => hooks.canvasTearDown());
+    hooks.canvasReady({ scene: { id: "s", getFlag: () => true } });
+    await until(() => maps.length === 1);
+    assert.equal(maps[0].attributionControl, false);
+
+    const authors = ["map.pathfinderwiki.com", "pf-wikis/mapping", "paizo.com/licenses/communityuse", "creativecommons.org/licenses/by-nc-sa/4.0"];
+    const menus = [], named = html => authors.every(link => html.includes(link));
+    game.settings.registerMenu = (id, key, menu) => menus.push([id, key, menu]);
+    foundry.applications = { api: { DialogV2: class { constructor(options) { this.options = options; } } } };
+    // The GM reads them in the settings of the world, which players do not see.
+    game.user.can = () => true;
+    hooks.setup();
+    assert.equal(menus.length, 0);
+    const links = openSettings().root.querySelector(".atlas-map-credits").querySelectorAll("a").map(a => a.attributes.href);
+    assert.ok(named(links.join(" ")));
+
+    game.user.can = permission => { assert.equal(permission, "SETTINGS_MODIFY"); return false; };
+    hooks.setup();
+    const [[id, , menu]] = menus;
+    assert.equal(id, ID);
+    assert.equal(menu.restricted, false);
+    assert.ok(menu.type.prototype instanceof foundry.applications.api.DialogV2);
+    assert.ok(named(new menu.type().options.content));
+    assert.ok(new menu.type().options.buttons.length);
 });
 
 test("saving the settings draws another map in the open scene, but never the same one again", async t => {

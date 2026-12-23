@@ -253,6 +253,9 @@ changes when they finish. **Current Map** below the list shows what is drawn now
 and from which PathfinderWiki build. Each client handles outages independently, so
 a player may see a different level of detail.
 
+The authors and the license of the map are named in the settings window: for the
+GM under **Current Map**, for players under **Map Authors**.
+
 | Golarion Map | Behavior |
 | --- | --- |
 | Automatic (recommended) | Default. The installed map, and the most detailed one if there are several: full, standard, light. Without any of them, the included overview. |
