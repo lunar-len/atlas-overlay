@@ -287,8 +287,8 @@ With Node.js 22 or newer and Python 3.10+ run `npm test`. For a browser check, r
 `python tests/preview.py` and open the printed URL. Add `?source=proxy`
 to simulate a missing relay or `?source=direct&full` to try the Wiki with
 a full local fallback at the legacy path. `?map=light`, `standard` or `full` draws
-that map from `dist/`, and `&at=0.5,30,0` opens it at a zoom, latitude and
-longitude. Run `python tests/fixture.py`
+that map from `dist/`, `&at=0.5,30,0` opens it at a zoom, latitude and longitude,
+and `&lang=ru&units=mi` changes the language and the units. Run `python tests/fixture.py`
 and use `?source=proxy&fixture` for the split MLT example. The preview uses a simulated
 Foundry scene. In Foundry itself, verify as GM and player in separate
 sessions, change Wiki Link Access, revoke journal access, create markers,

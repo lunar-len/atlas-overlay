@@ -50,6 +50,14 @@
     "ATLAS.settings.pathStyle.hint": "Visual style of drawn paths on the globe.",
     "ATLAS.settings.pathStyle.solid": "Solid",
     "ATLAS.settings.pathStyle.dashed": "Dashed",
+    "ATLAS.settings.distanceUnits.name": "Distance Units",
+    "ATLAS.settings.distanceUnits.hint": "Units for the length of paths on the map and in the list of paths.",
+    "ATLAS.settings.distanceUnits.km": "Kilometers and meters",
+    "ATLAS.settings.distanceUnits.mi": "Miles and feet",
+    "ATLAS.distance.km": "{distance} km",
+    "ATLAS.distance.m": "{distance} m",
+    "ATLAS.distance.mi": "{distance} mi",
+    "ATLAS.distance.ft": "{distance} ft",
 
     "ATLAS.settings.wikiAccess.name": "Wiki Link Access",
     "ATLAS.settings.wikiAccess.hint": "Who can Alt-click a map location to open PathfinderWiki? Articles may contain spoilers.",
@@ -88,6 +96,9 @@
     "ATLAS.dialog.newMarker.browseIcon": "Browse for icon image",
     "ATLAS.dialog.newMarker.iconScale": "Icon scale",
     "ATLAS.dialog.newMarker.labelScale": "Label scale",
+    "ATLAS.dialog.newMarker.labelPlaceholder": "Marker name",
+    "ATLAS.dialog.newMarker.iconPlaceholder": "Default circle (leave empty)",
+    "ATLAS.dialog.newMarker.journalPlaceholder": "Journal Entry ID",
 
     "ATLAS.dialog.editMarker.title": "Edit Globe Marker",
     "ATLAS.dialog.editMarker.save": "Save",
@@ -107,6 +118,7 @@
     "ATLAS.dialog.editPath.save": "Save",
     "ATLAS.dialog.editPath.cancel": "Cancel",
     "ATLAS.dialog.editPath.delete": "Delete",
+    "ATLAS.dialog.editPath.placeholder": "Optional name",
 
     "ATLAS.contextMenu.openJournal": "Open Journal",
     "ATLAS.contextMenu.edit": "Edit",

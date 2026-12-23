@@ -39,7 +39,8 @@
         "lib/maplibre-gl/maplibre-gl.css"
     ],
     "languages": [
-        { "lang": "en", "name": "English", "path": "languages/en.json" }
+        { "lang": "en", "name": "English", "path": "languages/en.json" },
+        { "lang": "ru", "name": "Русский", "path": "languages/ru.json" }
     ],
     "url": "https://github.com/lunar-len/atlas-overlay",
     "manifest": "https://github.com/lunar-len/atlas-overlay/releases/latest/download/module.json",

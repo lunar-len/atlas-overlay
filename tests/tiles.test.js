@@ -274,6 +274,23 @@ test("every interface text used in the code exists", () => {
     assert.ok(!code.includes("atlas-source-status"), "nothing about the map source is drawn over the scene");
 });
 
+test("every language has all texts with the same placeholders", () => {
+    const { languages } = manifest("module.json"), en = manifest("languages/en.json");
+    assert.deepEqual(languages.map(({ lang, path }) => [lang, path]), [["en", "languages/en.json"], ["ru", "languages/ru.json"]]);
+    const marks = text => [...text.matchAll(/\{\w+\}|<\/?\w+>/g)].map(([mark]) => mark).sort();
+    for (const { path } of languages) {
+        const lang = manifest(path);
+        assert.deepEqual(Object.keys(lang), Object.keys(en), path);
+        for (const [key, text] of Object.entries(lang)) {
+            assert.ok(text.trim(), `${path} ${key}`);
+            assert.deepEqual(marks(text), marks(en[key]), `${path} ${key}`);
+        }
+    }
+    // Only names stay as they are in English.
+    const same = Object.entries(manifest("languages/ru.json")).filter(([key, text]) => text === en[key]).map(([key]) => key);
+    assert.deepEqual(same, ["ATLAS.dialog.wikiLink.title"]);
+});
+
 test("the overview still opens when the browser refuses any of its ranges", async () => {
     let broken = false;
     await withMapServer(range => broken && range ? new TypeError("Failed to fetch") : null, async ({ requests, tile }) => {

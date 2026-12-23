@@ -755,6 +755,39 @@ test("a small globe shows one name in the middle instead of the names of the map
     assert.deepEqual(visible(), ["ocean", "nations", "pins"]);
 });
 
+test("path lengths are shown in kilometers or miles without changing the saved path", () => {
+    const before = { get: game.settings.get, i18n: game.i18n }, labels = [];
+    const text = lang => JSON.parse(readFileSync(new URL(`../languages/${lang}.json`, import.meta.url)));
+    const use = (lang, units) => {
+        const texts = text(lang);
+        game.settings.get = (_, key) => { assert.equal(key, "distanceUnits"); return units; };
+        game.i18n = { lang, localize: key => texts[key], format: (key, { distance }) => texts[key].replace("{distance}", distance) };
+    };
+    const saved = [{ id: "1", label: "Road", points: [[0, 0], [10, 0]], totalDistance: 1609.344 }];
+    const manager = { rendered: true, element: { querySelector: () => manager }, innerHTML: "" };
+    const path = Object.assign(Object.create(Path.prototype), { mapMarkers: {
+        map: { getSource: id => ({ setData: data => { if (id === "path-label-source") labels.push(data.features[0].properties.label); } }) },
+        scene: { getFlag: () => saved }, dialogs: { windows: new Map([["manager:paths", manager]]) } } });
+    try {
+        use("en", "km");
+        assert.deepEqual([0, 0.4567, 1, 1234.56].map(km => path._formatDistance(km)), ["0 m", "457 m", "1.0 km", "1234.6 km"]);
+        path.refreshDistances();
+        use("en", "mi");
+        assert.deepEqual([0.3048, 1.609344, 160.9344].map(km => path._formatDistance(km)), ["1000 ft", "1.0 mi", "100.0 mi"]);
+        path.refreshDistances();
+        assert.match(manager.innerHTML, />1000\.0 mi</, "an open list changes too");
+        use("ru", "km");
+        assert.equal(path._formatDistance(12.34), "12,3 км");
+        use("ru", "mi");
+        path.refreshDistances();
+        assert.deepEqual(labels, ["Road\n1609.3 km", "Road\n1000.0 mi", "Road\n1000,0 мили"]);
+        assert.equal(saved[0].totalDistance, 1609.344);
+    } finally {
+        game.settings.get = before.get;
+        game.i18n = before.i18n;
+    }
+});
+
 test("marker, path, pin and token labels hide instead of overlapping", () => {
     game.user = { role: 4, isGM: true };
     const get = game.settings.get;

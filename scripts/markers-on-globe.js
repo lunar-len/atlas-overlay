@@ -268,4 +268,8 @@ export class MapMarkers {
     refreshPathStyle() {
         for (const m of this.markers) m.refreshPathStyle?.();
     }
+
+    refreshDistances() {
+        for (const m of this.markers) m.refreshDistances?.();
+    }
 }

@@ -67,6 +67,17 @@ function registerSettings() {
         default: "solid",
         onChange: () => game.modules.get(MODULE_ID)?.mapMarkers?.refreshPathStyle?.()
     });
+
+    game.settings.register(MODULE_ID, "distanceUnits", {
+        name: "ATLAS.settings.distanceUnits.name",
+        hint: "ATLAS.settings.distanceUnits.hint",
+        scope: "world",
+        config: true,
+        type: String,
+        choices: { km: "ATLAS.settings.distanceUnits.km", mi: "ATLAS.settings.distanceUnits.mi" },
+        default: "km",
+        onChange: () => game.modules.get(MODULE_ID)?.mapMarkers?.refreshDistances?.()
+    });
 }
 
 // ── Settings UI: inject a FilePicker button next to the Map Tiles URL field ──
