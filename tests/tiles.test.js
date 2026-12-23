@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,7 @@ globalThis.document = Object.assign(new EventTarget(), { hidden: false });
 globalThis.location = { origin: "https://game.example" };
 const { candidates, localUrl, prepareMap, resolveBase, wikiStyle, lookupFactory, DATA, LEGACY, AUTO, MAPS } = await import("../scripts/tiles/providers.js");
 const { MapSession, fallbackMessage, isFallback } = await import("../scripts/map.js");
+const { describeMap } = await import("../scripts/map-info.js");
 const overview = readFileSync(new URL("../lib/pathfinder-wiki-maps/data/overview.pmtiles", import.meta.url));
 const slice = (bytes, offset, length) => Uint8Array.from(bytes.subarray(offset, offset + length)).buffer;
 
@@ -74,6 +75,7 @@ test("the full map is used when it is installed, then the standard one, then the
     assert.equal(types("maps/own.pmtiles", [full, standard]), "local,full,standard,overview");
     assert.equal(types(STANDARD, [full, standard]), "standard,full,overview");
     assert.equal(types(FULL, [full, standard]), "full,standard,overview");
+    assert.equal(types("modules/atlas-overlay-map/golarion.pmtiles", [full, standard]), "full,standard,overview");
     // The full map was removed, but the setting still names it.
     assert.equal(types(FULL, [standard]), "local,standard,overview");
     assert.equal(types("", [full, standard]), "overview", "an empty field asks for the overview");
@@ -178,6 +180,50 @@ test("a range lost in the browser is read once more without the cache", async ()
         await assert.rejects(readRange("https://example/", 5, 10, scene.signal));
         assert.equal(requests.length, 1);
     });
+});
+
+test("the settings say which map is drawn, from which build, and why", () => {
+    const lang = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
+    const before = globalThis.game, [full, standard] = MAPS.map(map => map.id), build = 1797967072;
+    const localize = key => { assert.ok(lang[key], key); return lang[key]; };
+    const format = (key, data) => localize(key).replace(/\{(\w+)\}/g, (_, name) => { assert.ok(data[name] !== undefined, key); return data[name]; });
+    const flags = { "atlas-overlay": { build } };
+    const describe = (local, ids, state, mode = "local") => describeMap({ mode, local, installed: id => ids.includes(id) }, state);
+    try {
+        globalThis.game = { i18n: { localize, format }, modules: new Map([[full, { flags }], [standard, { flags }]]) };
+        const wiki = "PathfinderWiki build 1797967072 of 2026-12-22";
+        assert.deepEqual(describe(AUTO, [full, standard], { state: "ready", type: "full", maxZoom: 16 }),
+            { map: "Full map (zoom 0-16) · " + wiki, notes: [] });
+        assert.deepEqual(describe(AUTO, [standard], { state: "ready", type: "standard", maxZoom: 16 }),
+            { map: "Standard map (zoom 0-14, cities up to 16) · " + wiki, notes: [] });
+        assert.deepEqual(describe(AUTO, [full, standard], { state: "ready", type: "standard" }).notes, [lang["ATLAS.mapInfo.fallback"]]);
+        assert.deepEqual(describe(AUTO, [], { state: "ready", type: "overview" }),
+            { map: lang["ATLAS.source.overview"], notes: [lang["ATLAS.mapInfo.fallback"]] });
+        assert.deepEqual(describe("", [full], { state: "ready", type: "overview" }).notes, []);
+        assert.equal(describe(AUTO, [full], { state: "ready", type: "proxy", version: build }, "proxy").map,
+            lang["ATLAS.source.proxy"] + " · " + wiki);
+        // An old map file keeps the installed module out of sight.
+        const own = { state: "ready", type: "local", maxZoom: 12 };
+        assert.deepEqual(describe("pmtiles:///atlas-overlay/golarion.pmtiles", [full], own),
+            { map: "Own map file · atlas-overlay/golarion.pmtiles · zoom 0-12", notes: [lang["ATLAS.mapInfo.auto"]] });
+        assert.deepEqual(describe("maps/own.pmtiles", [], own).notes, []);
+        // Without an open scene the row names the map that the next one will use.
+        assert.deepEqual(describe(AUTO, [standard]).notes, [lang["ATLAS.mapInfo.idle"]]);
+        assert.match(describe(AUTO, [standard]).map, /^Standard map/);
+        assert.deepEqual(describe(AUTO, [full], { state: "loading", type: "full" }).notes, [lang["ATLAS.mapInfo.loading"]]);
+        assert.deepEqual(describe(AUTO, [full], { state: "failed" }).notes, [lang["ATLAS.notification.mapLoadError"]]);
+    } finally { globalThis.game = before; }
+});
+
+test("every interface text used in the code exists", () => {
+    const lang = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
+    const folder = new URL("../scripts/", import.meta.url);
+    const code = readdirSync(folder, { recursive: true }).filter(file => file.endsWith(".js"))
+        .map(file => readFileSync(new URL(file.replaceAll("\\", "/"), folder), "utf8")).join("\n");
+    const keys = [...code.matchAll(/["'`](ATLAS(?:\.\w+)+)["'`]/g)].map(match => match[1]);
+    assert.ok(keys.length > 40);
+    assert.deepEqual([...new Set(keys)].filter(key => !lang[key]), []);
+    assert.ok(!code.includes("atlas-source-status"), "nothing about the map source is drawn over the scene");
 });
 
 test("the overview still opens when the browser refuses any of its ranges", async () => {

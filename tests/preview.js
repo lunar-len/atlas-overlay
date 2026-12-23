@@ -26,5 +26,5 @@ const app = new MapSession(document.querySelector("#maplibre-container"),
                 [...new Set(features.map(f=>f.layer.id))].filter(id=>id.startsWith("custom") || id.startsWith("path")).join(", "));
         });
         return markers;
-    }, (state,type,version) => log([state,type,version].filter(Boolean).join(" ")));
+    }, (state,type,prepared) => log([state,type,prepared?.version].filter(Boolean).join(" ")));
 app.start();

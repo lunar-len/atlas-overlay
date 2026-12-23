@@ -30,6 +30,7 @@ There are two renderers. MapLibre 5 in `lib/maplibre-gl` is a global script and 
 |---|---|
 | `scripts/module.js` | Entry point: settings, scene controls, `canvasReady` and `canvasTearDown` |
 | `scripts/map.js` | `MapSession`: one map per open scene, with fallback from one source to the next |
+| `scripts/map-info.js` | The **Current Map** row in the module settings |
 | `scripts/tiles/` | Map sources, split MLT archives, browser cache, MapLibre 6 loader |
 | `scripts/markers-on-globe.js` | `MapMarkers`: owns the markers, dispatches map events, converts coordinates |
 | `scripts/markers/` | One class per kind of object. `marker.js` is the base class, `item.js` the base for tokens and notes |

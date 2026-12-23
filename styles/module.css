@@ -317,16 +317,6 @@
     cursor: pointer;
 }
 
-#atlas-source-status {
-    position: fixed;
-    bottom: 12px;
-    left: 80px;
-    z-index: 20;
-    pointer-events: none;
-    color: #f1f3f6;
-    background: rgba(15, 20, 29, .84);
-    border-radius: 5px;
-    padding: 5px 10px;
-    font: 12px/1.4 system-ui, sans-serif;
-}
-#atlas-source-status.fallback { color: #ffd58a; }
+/* ── Settings: the map in use ─────────────────────────────────────── */
+.atlas-map-info .form-fields { justify-content: flex-start; }
+.atlas-map-name { overflow-wrap: anywhere; }

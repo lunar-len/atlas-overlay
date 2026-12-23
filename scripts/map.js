@@ -121,7 +121,7 @@ export class MapSession {
                 clearTimeout(this.timer);
                 try {
                     this.overlay = this.attach(map, prepared.lookup, view);
-                    this.report("ready", candidate.type, prepared.version);
+                    this.report("ready", candidate.type, prepared);
                 } catch (error) {
                     fail(error);
                 }

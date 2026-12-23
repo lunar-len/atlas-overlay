@@ -8,8 +8,10 @@ All notable changes to Atlas Overlay are documented here.
   version for it.
 - Added world settings for PathfinderWiki via a reverse proxy, direct access
   and local Golarion maps. Reads versioned split MLT archives on demand.
-- Added a browser cache, source status and fallback to a local map
-  and a bundled zoom 0–5 overview. Saved scene data remains in place.
+- Added a browser cache and a fallback to a local map and a bundled zoom 0–5
+  overview. Saved scene data remains in place.
+- The module settings show the **Current Map**: its source and size, the
+  PathfinderWiki build and the credits.
 - The Golarion map needs no setup. It moved into a separate data module, **Atlas
   Overlay: Golarion Map**, which Foundry offers during installation and updates.
   Updates of Atlas itself no longer repeat it.

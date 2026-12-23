@@ -17,6 +17,8 @@ export const MAPS = [["full", "atlas-overlay-map"], ["standard", "atlas-overlay-
 const attribution = '<a href="https://map.pathfinderwiki.com/">PathfinderWiki</a> · ' +
     '<a href="https://github.com/pf-wikis/mapping#acknowledgments">Credits</a> · ' +
     '<a href="https://paizo.com/licenses/communityuse">Paizo CUP</a>';
+// The map shows the short version in its corner, the settings show this one.
+export const credits = attribution + ' · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>';
 
 export function resolveBase(value, origin = location.origin) {
     if (!value?.trim()) throw Error("Missing proxy address");
@@ -40,6 +42,9 @@ export function localUrl(setting) {
     return asset(path.replace(/^\/+/, ""));
 }
 
+// The same file with and without "pmtiles:///" or a leading slash.
+export const plainPath = path => path.trim().replace(/^(pmtiles:)?\/+/, "");
+
 // All maps to try, best first. `installed(id)` tells whether a module is there.
 export function candidates({ mode, local, proxy, installed = () => false }) {
     const result = [], file = local?.trim();
@@ -48,7 +53,7 @@ export function candidates({ mode, local, proxy, installed = () => false }) {
         const maps = MAPS.filter(map => installed(map.id));
         // A file that the GM chose comes before the map modules, also when it
         // is the smaller one of them.
-        const chosen = file === AUTO ? [] : [maps.find(map => map.local === file) ?? { type: "local", local: file }];
+        const chosen = file === AUTO ? [] : [maps.find(map => plainPath(map.local) === plainPath(file)) ?? { type: "local", local: file }];
         result.push(...new Set([...chosen, ...maps]));
     }
     result.push({ type: "overview", local: DATA + "overview.pmtiles" });
@@ -102,7 +107,7 @@ async function online(candidate, signal, renderer) {
     if (header.tileCompression !== pm.Compression.Unknown || header.internalCompression !== pm.Compression.Gzip)
         throw Error("Unsupported MLT compression");
     const engine = await renderer(signal);
-    return { archive, engine, style, version, lookup: lookupFactory(base, signal) };
+    return { archive, engine, style, version, maxZoom: header.maxZoom, lookup: lookupFactory(base, signal) };
 }
 
 // Some labels in the archive have no angle. Without a default, MapLibre warns
@@ -141,7 +146,8 @@ async function offline(candidate, signal, renderer) {
     };
     const archive = new pm.PMTiles({ getKey: () => url, getBytes }, undefined, inflateTile);
     const h = await archive.getHeader();
-    if (h.specVersion === 3 && h.tileType === pm.TileType.Mlt) return wikiCopy(archive, url, signal, renderer);
+    const { maxZoom } = h;
+    if (h.specVersion === 3 && h.tileType === pm.TileType.Mlt) return { ...await wikiCopy(archive, url, signal, renderer), maxZoom };
     if (h.specVersion !== 3 || h.tileType !== pm.TileType.Mvt) throw Error("Expected a single PMTiles v3 archive with MVT or MLT tiles");
     const style = {
         version: 8, layers: bundledLayers(), sky: { "atmosphere-blend": 0.5 },
@@ -149,7 +155,7 @@ async function offline(candidate, signal, renderer) {
         sprite: asset(DATA + "sprites"), glyphs: asset(DATA + "fonts") + "/{fontstack}/{range}.pbf",
         transition: { duration: 300, delay: 0 }
     };
-    return { archive, engine: maplibregl, style };
+    return { archive, engine: maplibregl, style, maxZoom };
 }
 
 export async function prepareMap(candidate, signal, renderer = wikiRenderer) {

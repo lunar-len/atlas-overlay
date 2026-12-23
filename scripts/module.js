@@ -1,5 +1,6 @@
 import { MapMarkers } from "./markers-on-globe.js";
 import { MapSession, fallbackMessage, isFallback, mapSettings, projection } from "./map.js";
+import { addMapInfo, setCurrentMap, sourceLabel } from "./map-info.js";
 import { LEGACY, AUTO } from "./tiles/providers.js";
 import { addHooks } from "./hooks.js";
 
@@ -72,6 +73,7 @@ Hooks.on("renderSettingsConfig", (app, html) => {
     const input = root.querySelector(`input[name="${MODULE_ID}.mapLocalFile"]`);
     if (!input || input.dataset.atlasFpWired) return;
     input.dataset.atlasFpWired = "1";
+    addMapInfo(root);
 
     const btn = document.createElement("button");
     btn.type = "button";
@@ -180,7 +182,7 @@ function closeSession() {
     game.modules.get(MODULE_ID).mapMarkers = null;
     document.getElementById("maplibre-container")?.remove();
     document.getElementById("globe-context-menu")?.remove();
-    document.getElementById("atlas-source-status")?.remove();
+    setCurrentMap(null);
 }
 
 Hooks.on("canvasTearDown", () => {
@@ -195,38 +197,25 @@ Hooks.on("canvasReady", (canvas) => {
     const mod = game.modules.get(MODULE_ID);
     const container = document.createElement("div");
     container.id = "maplibre-container";
-    const status = document.createElement("div");
-    status.id = "atlas-source-status";
-    status.setAttribute("role", "status");
-    document.body.append(container, status);
+    document.body.append(container);
     const settings = mapSettings();
     session = new MapSession(container, settings, (map, lookup, view) => {
         mod.mapMarkers = new MapMarkers(map, scene, projection, lookup, view);
         ui.controls.render();
         return mod.mapMarkers;
-    }, (state, type, version) => {
-        if (state === "pending") {
-            status.hidden = false;
-            status.classList.add("fallback");
-            status.textContent = game.i18n.localize("ATLAS.source.pending");
-            return;
-        }
+    }, (state, type, prepared) => {
+        const { version, maxZoom } = prepared ?? {};
+        setCurrentMap({ state, type, version, maxZoom, settings });
+        if (state === "pending") return ui.notifications.warn(game.i18n.localize("ATLAS.source.pending"));
         if (state !== "ready") mod.mapMarkers = null;
         if (state === "failed") {
             container.remove();
-            status.remove();
             ui.notifications.error(game.i18n.localize("ATLAS.notification.mapLoadError"));
             ui.controls.render();
             return;
         }
-        const loading = state === "loading";
-        const fallback = !loading && isFallback(type, settings);
-        status.hidden = !game.user.isGM && !loading && !fallback;
-        status.classList.toggle("fallback", fallback);
-        const label = game.i18n.localize("ATLAS.source." + type);
-        status.textContent = (loading ? game.i18n.localize("ATLAS.source.loading") + " " : "") +
-            label + (version ? " · " + version : "");
-        if (fallback) ui.notifications.warn(game.i18n.format(fallbackMessage(type, game.user.isGM), { source: label }));
+        if (state === "ready" && isFallback(type, settings))
+            ui.notifications.warn(game.i18n.format(fallbackMessage(type, game.user.isGM), { source: sourceLabel(type) }));
     });
     session.start();
 });

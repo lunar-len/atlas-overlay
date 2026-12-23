@@ -143,7 +143,8 @@ modules of their own, so updates of Atlas Overlay stay around 10 MB.
 
 Some Foundry hosts limit the space for modules. The smallest plan of The Forge has
 [500 MB of game data](https://forge-vtt.com/plans), so use the standard map there.
-If even that is too much, skip the map module and use the overview.
+Atlas 0.3.0 has not been tested on The Forge yet: please report what you find.
+If even the standard map is too much, skip the map module and use the overview.
 
 ---
 
@@ -230,9 +231,9 @@ Atlas picks the best installed map by itself: the full one, otherwise the standa
 one, otherwise the included overview. None of them needs an Internet connection.
 To use another source, choose
 **Module Settings → Atlas Overlay → Map Source** for the world, save and reload
-each client. The GM sees the active source in the lower left.
-The online modes also show the build number. Each client handles outages
-independently, so a player may see a different level of detail.
+each client. **Current Map** in the same settings shows which map is drawn, its
+size and the PathfinderWiki build. Each client handles outages independently, so a
+player may see a different level of detail.
 
 | Map Source | Behavior |
 | --- | --- |
@@ -271,8 +272,8 @@ a full local fallback at the legacy path. Run `python tests/fixture.py`
 and use `?source=proxy&fixture` for the split MLT example. The preview uses a simulated
 Foundry scene. In Foundry itself, verify as GM and player in separate
 sessions, change Wiki Link Access, revoke journal access, create markers,
-edit a path, switch projections and reload the scene. Check the source
-indicator and confirm that edits persist across a source change.
+edit a path, switch projections and reload the scene. Check **Current Map** in
+the settings and confirm that edits persist across a source change.
 
 Run `node build/vendor-maplibre.mjs` then `python build/package.py --require-renderer`
 to build the two release ZIPs. The vendoring step verifies the pinned npm
