@@ -39,6 +39,7 @@ export class WikiLinkMarker extends Marker {
         this._alt = false;
     }
 
+    get sceneLayerIDs() { return []; }
     get layerIDs() {
         return [
             "location-icons", "location-labels",

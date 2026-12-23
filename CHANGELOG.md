@@ -56,7 +56,9 @@ All notable changes to Atlas Overlay are documented here.
 - Alt-click opens the right article when its name contains an apostrophe.
 - Names of markers, pins, tokens and paths no longer pile up when zoomed out.
   Like the names on the map itself, they hide when there is no room and return
-  as you zoom in. Icons and lines stay visible.
+  as you zoom in.
+- Markers, pins, tokens and paths disappear when you zoom far out, instead of
+  covering the small planet, and return as you zoom in.
 
 ### Included from 0.2.3 (unreleased)
 

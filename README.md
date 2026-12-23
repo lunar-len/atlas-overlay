@@ -199,7 +199,11 @@ If even the standard map is too much, skip the map module and use the overview.
 
 Names of markers, tokens, pins and paths hide when they would overlap and
 return as you zoom in, like the names on the map itself. A label-only marker
-goes first. Icons and lines always stay visible.
+goes first.
+
+Zoomed far out, all markers, tokens, pins and paths disappear, about where the
+map stops showing cities: when the globe is less than 650 pixels wide or the
+flat map less than 2,050. They return as you zoom in.
 
 ### Token & note markers
 

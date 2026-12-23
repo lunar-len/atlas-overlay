@@ -39,6 +39,8 @@ export class Marker {
                 Object.assign(records[index], patch);
             }
             await scene.setFlag(MODULE_ID, flag, records);
+            if (operation === "create" && this.mapMarkers?.isFar)
+                ui.notifications.info(game.i18n.localize("ATLAS.notification.zoomIn"));
             return true;
         };
         this._write = (this._write ?? Promise.resolve()).then(commit).catch(error => {
@@ -59,6 +61,8 @@ export class Marker {
     get scene() { return this.mapMarkers.scene; }
     get sourceIDs() { return []; }
     get layerIDs() { return []; }
+    // Layers with objects of the scene. They are hidden when zoomed far out.
+    get sceneLayerIDs() { return this.layerIDs; }
 
     sceneToLngLat(...args) { return this.mapMarkers.sceneToLngLat(...args); }
     lngLatToScene(...args) { return this.mapMarkers.lngLatToScene(...args); }
@@ -74,12 +78,13 @@ export class Marker {
         const target = right >= left ? view.right - right / 2 : view.left + left / 2;
         const shift = covered && Math.max(left, right) > 100 ? target - x : 0;
         // MapLibre ignores flyTo's offset on the globe, so move the center itself.
-        const zoom = this.map.getZoom(), turns = shift / (512 * 2 ** zoom);
+        const far = this.mapMarkers.isFar;
+        const zoom = far ? 3 : this.map.getZoom(), turns = shift / (512 * 2 ** zoom);
         const flat = this.mapMarkers.is2D || zoom >= 5;
         // The globe curves away at the edge. Stay clear of the horizon.
         const angle = flat ? turns * 360 :
             Math.asin(Math.max(-0.7, Math.min(0.7, turns * 2 * Math.PI))) * 180 / Math.PI;
-        this.map.flyTo({ center: [lng - angle, lat], duration: 800 });
+        this.map.flyTo({ center: [lng - angle, lat], duration: 800, ...(far && { zoom }) });
     }
 
     // ── Lifecycle hooks ───────────────────────────────────────────────

@@ -613,6 +613,83 @@ test("panning keeps the target centered when the manager does not cover it", () 
     assert.deepEqual(flight.center, [1 + 450 * 360 / 4096, 2]);
 });
 
+test("markers, paths, pins and tokens disappear when the planet is small and return", async () => {
+    game.user = { role: 4, isGM: true };
+    const before = { hooks: globalThis.Hooks, get: game.settings.get, info: ui.notifications.info };
+    const layers = new Map(), sources = new Map(), on = {}, view = { zoom: 3, lat: 32 }, infos = [];
+    let changes = 0, flight;
+    const map = {
+        on: (name, fn) => (on[name] ??= []).push(fn), off() {}, remove() {}, hasImage: () => true, setProjection() {},
+        getCanvas: () => Object.assign(new EventTarget(), { style: {} }), getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, right: 1600, top: 0, bottom: 900 }) }),
+        getZoom: () => view.zoom, getCenter: () => ({ lng: 0, lat: view.lat }), flyTo: options => { flight = options; },
+        getLayer: id => layers.get(id), removeLayer: id => layers.delete(id),
+        addLayer: layer => { assert.ok(!layers.has(layer.id)); layers.set(layer.id, { ...layer, visibility: "visible" }); },
+        setLayoutProperty: (id, key, value) => { assert.equal(key, "visibility"); layers.get(id).visibility = value; changes++; },
+        getSource: id => sources.get(id), addSource: id => sources.set(id, { setData() {} }), removeSource: id => sources.delete(id)
+    };
+    // The map's own layers and the line being drawn stay.
+    for (const id of new Wiki({ map }).layerIDs) layers.set(id, { id, visibility: "visible" });
+    const kept = id => /^(location|symbol)|path-preview/.test(id);
+    const scene = { id: "s", padding: 0, width: 4000, height: 2000, grid: { sizeX: 0 }, rows: [], tokens: [], notes: [],
+        getFlag() { return this.rows; }, async setFlag(_mod, _key, rows) { this.rows = rows; } };
+    const look = (zoom, lat = 32) => {
+        Object.assign(view, { zoom, lat });
+        for (const fn of on.move) fn();
+        const ours = [...layers.values()].filter(layer => !kept(layer.id)), shown = ours.filter(layer => layer.visibility === "visible");
+        assert.equal(ours.length, 14);
+        assert.ok(shown.length === 0 || shown.length === ours.length, "all together");
+        assert.ok([...layers.values()].filter(layer => kept(layer.id)).every(layer => layer.visibility === "visible"));
+        return shown.length > 0;
+    };
+    let markers;
+    try {
+        globalThis.Hooks = { on() {}, off() {} };
+        globalThis.canvas = { app: { view: { style: {} } } };
+        game.settings.get = () => "solid";
+        ui.notifications.info = key => infos.push(key);
+        // A map that opens far out, for example after a change of the source, starts without them.
+        view.zoom = 1;
+        markers = new MapMarkers(map, scene, "globe", null, { is2D: false });
+        assert.equal(look(1), false);
+        assert.equal(look(3), true);
+        changes = 0;
+        assert.equal(look(2.5), true);
+        assert.equal(changes, 0, "layers change only when the limit is crossed");
+        assert.equal(look(1.2), false);
+        // The globe lowers the zoom towards the poles while the planet keeps its size.
+        assert.equal(look(2.2, 10), true);
+        assert.equal(look(-0.44, 80.9), true);
+        assert.equal(look(-1.5, 80.9), false);
+        // The flat map has the same scale everywhere on the screen.
+        assert.equal(look(1.9), true);
+        markers.toggleProjection();
+        assert.equal(look(1.9), false);
+        assert.equal(look(2.1, 80), true);
+        markers.toggleProjection();
+
+        // Actions from far out must not end with nothing on the map.
+        const custom = markers.markers.find(m => m instanceof Custom);
+        const dialog = { element: { getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100 }) } };
+        look(1);
+        custom.panBeside(dialog, [10, 76]);
+        assert.deepEqual(flight, { center: [10, 76], duration: 800, zoom: 3 });
+        await custom.commitRecord("custom-markers", "1", { id: "1", label: "A" }, "create");
+        assert.deepEqual(infos, ["ATLAS.notification.zoomIn"]);
+        await custom.commitRecord("custom-markers", "1", { label: "B" });
+        look(3);
+        custom.panBeside(dialog, [10, 76]);
+        assert.deepEqual(flight, { center: [10, 76], duration: 800 });
+        await custom.commitRecord("custom-markers", "2", { id: "2", label: "C" }, "create");
+        assert.equal(infos.length, 1);
+    } finally {
+        markers?.destroy();
+        delete globalThis.canvas;
+        globalThis.Hooks = before.hooks;
+        game.settings.get = before.get;
+        ui.notifications.info = before.info;
+    }
+});
+
 test("marker, path, pin and token labels hide instead of overlapping", () => {
     game.user = { role: 4, isGM: true };
     const get = game.settings.get;
@@ -633,7 +710,7 @@ test("marker, path, pin and token labels hide instead of overlapping", () => {
             assert.equal(layout["text-allow-overlap"], false, id);
             assert.equal(layout["text-ignore-placement"], false, id);
         }
-        // Icons are always drawn: only the text gives way.
+        // Between icons and text, only the text gives way.
         assert.equal(layers.get(custom.iconSdfLayerID).layout["icon-allow-overlap"], true);
         // A label-only marker would vanish completely, so it is placed first.
         custom.data = [{ id: "a", label: "A", lng: 0, lat: 0 }, { id: "b", label: "B", lng: 0, lat: 0, hideIcon: true }];

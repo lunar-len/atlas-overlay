@@ -1,6 +1,9 @@
 import { SceneDialogs } from "./dialogs.js";
 import * as Marker from "./markers/index.js";
 
+// Below this zoom the map itself draws no cities, only names of large regions.
+const MIN_ZOOM = 2;
+
 export class MapMarkers {
     constructor(map, scene, projection, lookup, view) {
         this.lookup = lookup;
@@ -11,6 +14,7 @@ export class MapMarkers {
         this.hooks = new Set();
         this._moveRAF = null;
         this._pendingMove = null;
+        this.isFar = false;
 
         // The globe HTML overlay covers the whole viewport, but Foundry's PIXI
         // canvas underneath still receives pointer events — so e.g. shift+click
@@ -40,6 +44,7 @@ export class MapMarkers {
         this._addMapListeners();
         this._addFoundryHooks();
         if (!view) this._setInitialView();
+        this._updateVisibility();
         this._loadPersisted();
     }
 
@@ -83,6 +88,20 @@ export class MapMarkers {
     toggleProjection() {
         this.is2D = !this.is2D;
         this.map.setProjection({ type: this.is2D ? "mercator" : this.projection });
+        this._updateVisibility();
+    }
+
+    // Zoomed far out, icons and labels keep their size and would cover the planet.
+    // Hidden layers do not react to the mouse either.
+    _updateVisibility() {
+        // On the globe, MapLibre lowers the zoom towards the poles to keep the
+        // planet the same size. Use the size, so that panning hides nothing.
+        const shrink = this.is2D ? 1 : Math.cos(this.map.getCenter().lat * Math.PI / 180);
+        const isFar = this.map.getZoom() - Math.log2(shrink) < MIN_ZOOM;
+        if (isFar === this.isFar) return;
+        this.isFar = isFar;
+        for (const id of this.markers.flatMap(m => m.sceneLayerIDs))
+            if (this.map.getLayer(id)) this.map.setLayoutProperty(id, "visibility", isFar ? "none" : "visible");
     }
 
     togglePathDraw() {
@@ -112,6 +131,7 @@ export class MapMarkers {
 
     // ── Map listeners ─────────────────────────────────────────────────
     _addMapListeners() {
+        this.map.on("move", () => this._updateVisibility());
         this.map.on("click", (e) => this._onMapClick(e));
         this.map.on("mousemove", (e) => this._onMouseMove(e));
         this.map.on("mousedown", (e) => this._onMouseDown(e));

@@ -36,6 +36,7 @@
     "ATLAS.settings.wikiAccess.trusted": "Trusted Players and above",
     "ATLAS.settings.wikiAccess.all": "All players",
     "ATLAS.notification.saveFailed": "Could not save your map changes. Check the connection and try again.",
+    "ATLAS.notification.zoomIn": "Saved. Zoom in to see it on the map.",
     "ATLAS.notification.removed": "This map item has been deleted. Your changes could not be saved.",
     "ATLAS.notification.journalUnavailable": "Journal entry unavailable.",
     "ATLAS.dialog.wikiLink.title": "PathfinderWiki",

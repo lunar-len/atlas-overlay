@@ -55,6 +55,8 @@ export class PathMarker extends Marker {
     get previewLayer() { return this.map?.getLayer(this.previewLayerID); }
     get sourceIDs() { return [this.pathSourceID, this.labelSourceID, this.previewSourceID]; }
     get layerIDs() { return [this.pathLayerID, this.pathHitLayerID, this.labelLayerID, this.previewLayerID]; }
+    // The line being drawn stays visible at every zoom.
+    get sceneLayerIDs() { return this.layerIDs.filter(id => id !== this.previewLayerID); }
 
     _emptyFC() { return { type: "FeatureCollection", features: [] }; }
 
