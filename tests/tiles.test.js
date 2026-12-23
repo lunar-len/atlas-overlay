@@ -1,13 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { createServer } from "node:http";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { deflateRawSync, gzipSync } from "node:zlib";
 import { PMTiles } from "../lib/pmtiles/pmtiles-bundle.js";
-import { roundGeometry } from "../build/mvt.mjs";
-import { openArchive } from "../build/pmtiles.mjs";
+import { verifyArchive } from "../build/pmtiles.mjs";
 import { SplitArchive, readRange } from "../scripts/tiles/archive.js";
 
 globalThis.window = { devicePixelRatio: 1 };
@@ -242,6 +244,77 @@ test("article text shards use fid modulo 10, reuse requests and never mount HTML
     } finally {globalThis.fetch=original;}
 });
 
+test("an apostrophe in an article address does not cut it short", async () => {
+    const original = globalThis.fetch;
+    const title = (href, quote = '"') => `<h3><a href=${quote}${href}${quote} target="_blank">Name</a></h3>`;
+    try {
+        globalThis.fetch = async () => ({ ok: true, json: async () => ({
+            10: title("https://pathfinderwiki.com/wiki/Alyssia's"),
+            20: title("https://pathfinderwiki.com/wiki/Rock_&amp;_Rye", "'"),
+            30: "<p>No title</p>"
+        }) });
+        const lookup = lookupFactory("https://game.example/v1/", new AbortController().signal);
+        assert.equal(await lookup(10), "https://pathfinderwiki.com/wiki/Alyssia's");
+        assert.equal(await lookup(20), "https://pathfinderwiki.com/wiki/Rock_&_Rye");
+        assert.equal(await lookup(30), undefined);
+    } finally { globalThis.fetch = original; }
+});
+
+// A small Wiki build: two tiles at zoom 1 and none for the other two.
+// The payloads are opaque here, only the renderer understands MLT.
+function wikiBuild(id = 1797940800) {
+    const tiles = [Buffer.from("root tile"), Buffer.from("north west"), Buffer.from("south west")];
+    const packed = tiles.map(tile => deflateRawSync(tile)), data = Buffer.concat(packed);
+    // Tile IDs 0, 1 and 2. PMTiles stores differences, then runs, lengths and offsets.
+    const root = gzipSync(Buffer.from([3, 0, 1, 1, 1, 1, 1, ...packed.map(p => p.length), 1, 0, 0]));
+    const metadata = gzipSync("{}"), start = 16384, archive = Buffer.alloc(start);
+    archive.write("PMTiles"); archive[7] = 3;
+    [127, root.length, start + data.length, metadata.length, start + data.length + metadata.length, 0,
+        start, data.length, 3, 3, 3].forEach((n, i) => archive.writeBigUInt64LE(BigInt(n), 8 + i * 8));
+    archive.set([1, 2, 0, 6, 0, 1], 96);
+    root.copy(archive, 127);
+    const whole = Buffer.concat([archive, data, metadata]), cut = start + 5;
+    const style = { version: 8, sources: { golarion: { type: "vector", encoding: "mlt" } }, layers: [
+        { id: "fill_geometry", "source-layer": "geometry" },
+        { id: "location-icons", "source-layer": "locations", layout: { "text-font": ["NotoSans-Medium"] } }] };
+    const articles = { 7: '<h3><a href="https://pathfinderwiki.com/wiki/Alyssia\'s">Alyssia\'s</a></h3>' };
+    const files = { "style.json": JSON.stringify(style), "search.json": JSON.stringify([{ entries: [{ label: "Hokkōshi 山" }] }]),
+        "golarion-0.pmtiles": whole.subarray(0, cut), "golarion-1.pmtiles": whole.subarray(cut) };
+    for (const file of ["sprites.json", "sprites.png", "sprites@2x.json", "sprites@2x.png"]) files["sprites/" + file] = file;
+    for (let i = 0; i < 10; i++) files[`extra/${i}.json`] = JSON.stringify(i === 7 ? articles : {});
+    return { id, archive: whole, files, tiles };
+}
+
+test("a Wiki map copied to this server is drawn from its own folder", async () => {
+    const { archive, files, tiles } = wikiBuild(), folder = "https://game.example/modules/atlas-overlay-map/";
+    const saved = globalThis.fetch, requests = [], signal = new AbortController().signal;
+    let load;
+    const engine = { addProtocol(_, fn) { load = fn; } };
+    try {
+        globalThis.fetch = async (url, { headers } = {}) => {
+            requests.push(url);
+            assert.ok(url.startsWith(folder), "no request may leave this server: " + url);
+            const body = url === folder + "golarion.pmtiles" ? archive : Buffer.from(files[url.slice(folder.length)]);
+            if (!headers?.Range) return new Response(body);
+            const [start, last] = headers.Range.slice(6).split("-").map(Number), end = Math.min(last, body.length - 1);
+            return new Response(slice(body, start, end - start + 1), { status: 206,
+                headers: { "content-range": `bytes ${start}-${end}/${body.length}` } });
+        };
+        const map = await prepareMap(candidates({ mode: "local", local: FULL })[0], signal, async () => engine);
+        assert.equal(map.engine, engine, "MLT tiles need the newer renderer");
+        const { url, sparse, encoding } = map.style.sources.golarion;
+        assert.deepEqual([url, sparse, encoding], ["pmtiles://" + folder + "golarion.pmtiles", true, "mlt"]);
+        assert.equal(map.style.sprite, folder + "sprites/sprites");
+        assert.equal(map.style.glyphs, folder + "fonts/{fontstack}/{range}.pbf");
+        const tile = path => load({ url: url + path, type: "arrayBuffer" }, new AbortController());
+        assert.deepEqual(Buffer.from((await tile("/0/0/0")).data), tiles[0]);
+        assert.deepEqual(Buffer.from((await tile("/1/0/0")).data), tiles[1]);
+        // The renderer asks for the parent tile only after a 404.
+        await assert.rejects(tile("/1/1/1"), { status: 404 });
+        assert.equal(await map.lookup(7), "https://pathfinderwiki.com/wiki/Alyssia's");
+    } finally { globalThis.fetch = saved; }
+});
+
 test("a failing provider falls back exactly once and only attaches the active scene", async () => {
     const steps=[];
     let load;
@@ -393,79 +466,66 @@ test("Foundry offers the full map module, and the default path leads into it", (
     assert.ok(lang["ATLAS.settings.mapTilesUrl.hint"].includes(map.title));
 });
 
-test("rounding map geometry drops only what no longer has a size", () => {
-    const zigzag = n => n < 0 ? -n * 2 - 1 : n * 2;
-    const ring = (...points) => {
-        const out = [];
-        let [x, y] = ring.at;
-        points.forEach(([px, py], i) => {
-            if (i === 0) out.push(9); else if (i === 1) out.push(2 | (points.length - 1) * 8);
-            out.push(zigzag(px - x), zigzag(py - y));
-            [x, y] = [px, py];
-        });
-        ring.at = [x, y];
-        return [...out, 15];
-    };
-    const shape = (...rings) => { ring.at = [0, 0]; return rings.flatMap(points => ring(...points)); };
-    const square = [[0, 0], [1280, 0], [1280, 1280], [0, 1280]], hole = [[256, 256], [256, 512], [512, 512], [512, 256]];
-    const speck = [[2000, 2000], [2010, 2000], [2010, 2010], [2000, 2010]], speckHole = [[2002, 2002], [2002, 2006], [2006, 2006]];
-    const scale = 1 / 128, small = points => points.map(p => p.map(n => n * scale));
-    assert.deepEqual(roundGeometry(shape(square, hole), 3, scale), shape(small(square), small(hole)));
-    assert.deepEqual(roundGeometry(shape(speck, speckHole, square), 3, scale), shape(small(square)));
-    assert.equal(roundGeometry(shape(speck), 3, scale), null);
-    // A point always stays, and a line keeps its distinct vertices.
-    assert.deepEqual(roundGeometry([9, zigzag(130), zigzag(-130)], 1, scale), [9, zigzag(1), zigzag(-1)]);
-    assert.deepEqual(roundGeometry([9, 0, 0, 2 | 2 * 8, zigzag(10), 0, zigzag(1270), 0], 2, scale), [9, 0, 0, 2 | 8, zigzag(10), 0]);
+test("the full map builder copies one Wiki build unchanged and resumes a broken download", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "atlas-map-")), out = join(dir, "map");
+    const { id, archive, files } = wikiBuild(), ranges = [];
+    const server = createServer((request, response) => {
+        const name = decodeURIComponent(request.url).slice(1).replace(id + "/", "");
+        const body = name === "latest.json" ? String(id) : name.startsWith("fonts/") ? name : files[name];
+        if (body === undefined) return response.writeHead(404).end();
+        const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? "");
+        if (!range) return response.end(body);
+        ranges.push(name + ":" + range[1]);
+        const part = body.subarray(+range[1], +range[2] + 1);
+        response.writeHead(206, { "content-range": `bytes ${range[1]}-${+range[1] + part.length - 1}/${body.length}` }).end(part);
+    });
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    const build = () => promisify(execFile)(process.execPath, [fileURLToPath(new URL("../build/full-map.mjs", import.meta.url)),
+        `http://127.0.0.1:${server.address().port}/`, out]);
+    const read = file => readFileSync(join(out, file));
+    try {
+        await build();
+        assert.deepEqual(read("golarion.pmtiles"), archive);
+        for (const file of Object.keys(files).filter(f => /^(style|sprites|extra)/.test(f))) assert.equal(String(read(file)), files[file]);
+        // Names on the map and names typed by the GM: Latin, Cyrillic, dashes, one Chinese character.
+        for (const range of ["0-255", "256-511", "1024-1279", "8192-8447", "23552-23807"])
+            assert.ok(existsSync(join(out, "fonts/NotoSans-Medium", range + ".pbf")), range);
+        const made = JSON.parse(read("module.json")), source = manifest("map-module/module.json");
+        assert.deepEqual({ ...made, version: source.version, flags: undefined }, { ...source, flags: undefined });
+        assert.equal(made.version, "2026.12.22");
+        assert.equal(made.flags["atlas-overlay"].build, id);
+        assert.match(String(read("LICENSE.txt")), /^Attribution-NonCommercial-ShareAlike 4\.0 International/);
+        for (const text of ["github.com/pf-wikis/mapping", "by-nc-sa/4.0", "Changes:", "Community Use Policy"])
+            assert.ok(String(read("NOTICE.md")).includes(text), text);
+
+        // Everything except the last ten bytes has already arrived.
+        rmSync(join(out, "golarion.pmtiles"));
+        writeFileSync(join(out, `golarion-${id}.part`), archive.subarray(0, -10));
+        ranges.length = 0;
+        await build();
+        assert.deepEqual(read("golarion.pmtiles"), archive);
+        const position = archive.length - 10 - files["golarion-0.pmtiles"].length;
+        assert.ok(ranges.includes("golarion-1.pmtiles:" + position));
+        assert.equal(ranges.length, 3, "two size checks and the missing end");
+    } finally {
+        server.close();
+        rmSync(dir, { recursive: true, force: true });
+    }
 });
 
-// An independent reader: every feature with its attributes and untouched geometry.
-function readTile(data) {
-    const fields = bytes => {
-        const list = [];
-        for (let p = 0; p < bytes.length;) {
-            const varint = () => {
-                let n = 0, shift = 1, byte;
-                do { byte = bytes[p++]; n += (byte & 127) * shift; shift *= 128; } while (byte & 128);
-                return n;
-            };
-            const key = varint(), value = varint();
-            list.push([key >> 3, key & 7 ? bytes.subarray(p, p += value) : value]);
-        }
-        return list;
+test("a damaged or incomplete map archive is refused", () => {
+    const dir = mkdtempSync(join(tmpdir(), "atlas-map-")), path = join(dir, "golarion.pmtiles");
+    const check = change => {
+        const { archive } = wikiBuild(), bytes = Buffer.from(archive);
+        writeFileSync(path, change(bytes) ?? bytes);
+        return () => verifyArchive(path);
     };
-    const varints = bytes => fields(Buffer.concat([...bytes].map((byte, i) =>
-        i === 0 || bytes[i - 1] < 128 ? Buffer.from([8, byte]) : Buffer.from([byte])))).map(([, n]) => n);
-    return fields(Buffer.from(data)).flatMap(([, layer]) => {
-        const parts = fields(layer), all = id => parts.filter(([field]) => field === id).map(([, value]) => value);
-        const keys = all(3).map(String), values = all(4).map(value => value.toString("latin1"));
-        return all(2).map(feature => {
-            const found = Object.fromEntries(fields(feature)), tags = varints(found[2] ?? []);
-            return { layer: String(all(1)[0]), extent: all(5)[0], id: found[1], type: found[3], geometry: found[4].toString("hex"),
-                tags: Object.fromEntries(tags.filter((_, i) => i % 2 === 0).map((key, i) => [keys[key], values[tags[i * 2 + 1]]])) };
-        });
-    });
-}
-
-test("the full map builder keeps every address and drops only unused data", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "atlas-map-"));
     try {
-        const input = fileURLToPath(new URL("../lib/pathfinder-wiki-maps/data/overview.pmtiles", import.meta.url));
-        const output = join(dir, "golarion.pmtiles");
-        execFileSync(process.execPath, [fileURLToPath(new URL("../build/full-map.mjs", import.meta.url)), input, output]);
-        const before = openArchive(input), after = openArchive(output), bytes = readFileSync(output);
-        assert.equal(after.header.tileCompression, 1);
-        assert.equal(after.header.maxZoom, before.header.maxZoom);
-        assert.equal(after.header.numAddressedTiles, before.header.numAddressedTiles);
-        const ids = archive => [...archive.entries()].flatMap(e => Array.from({ length: e.runLength }, (_, i) => e.tileId + i));
-        assert.deepEqual(ids(after), ids(before));
-        // Read it back the way the browser does.
-        const read = archive => new PMTiles({ getKey: () => "test", getBytes: async (start, length) => ({ data: slice(archive, start, length) }) });
-        const [oldMap, newMap] = [read(overview), read(bytes)];
-        for (const [z, x, y] of [[0, 0, 0], [3, 4, 3], [5, 15, 12]]) {
-            const old = readTile((await oldMap.getZxy(z, x, y)).data), slim = readTile((await newMap.getZxy(z, x, y)).data);
-            for (const feature of old) delete feature.tags.text;
-            assert.ok(old.some(f => f.tags.link || z === 0));
-            assert.deepEqual(slim, old);
-        }
+        assert.equal(check(() => {})().header.numTileContents, 3);
+        assert.throws(check(bytes => bytes.subarray(0, -1)), /size/);
+        assert.throws(check(bytes => Buffer.concat([bytes, Buffer.alloc(1)])), /size/);
+        assert.throws(check(bytes => { bytes[16384] = 0xff; }), /invalid|block|header/i);
+        assert.throws(check(bytes => { bytes.writeBigUInt64LE(4n, 88); }), /header/);
+        assert.throws(check(bytes => { bytes[99] = 1; }), /MLT/);
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });

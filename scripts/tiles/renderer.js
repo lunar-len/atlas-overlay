@@ -25,7 +25,7 @@ export function extractModules(buffer) {
 }
 
 let instance;
-export async function onlineRenderer(signal) {
+export async function wikiRenderer(signal) {
     if (instance) return instance;
     let engine, workerUrl;
     try {

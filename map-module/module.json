@@ -2,8 +2,8 @@
     "id": "atlas-overlay-map",
     "title": "Atlas Overlay: Golarion Map",
     "type": "module",
-    "description": "The full Golarion map for Atlas Overlay (zoom levels 0-12), from the PathfinderWiki mapping project. It holds data only and works without an Internet connection.",
-    "version": "1.0.0",
+    "description": "The full Golarion map for Atlas Overlay (zoom levels 0-16), an unchanged copy of the interactive map by the PathfinderWiki mapping project. It holds data only and works without an Internet connection. The version is the date of the copy.",
+    "version": "0.0.0",
     "compatibility": {
         "minimum": "13",
         "verified": "14"
@@ -15,5 +15,6 @@
     "manifest": "https://github.com/lunar-len/atlas-overlay/releases/download/map/atlas-overlay-map.json",
     "download": "https://github.com/lunar-len/atlas-overlay/releases/download/map/atlas-overlay-map.zip",
     "readme": "https://github.com/lunar-len/atlas-overlay/blob/main/README.md",
+    "license": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
     "bugs": "https://github.com/lunar-len/atlas-overlay/issues"
 }

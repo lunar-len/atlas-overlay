@@ -25,7 +25,7 @@
                 "id": "atlas-overlay-map",
                 "type": "module",
                 "manifest": "https://github.com/lunar-len/atlas-overlay/releases/download/map/atlas-overlay-map.json",
-                "reason": "The full Golarion map (about 110 MB to download, 215 MB on disk). Without it Atlas shows a rough overview."
+                "reason": "The full Golarion map (about 210 MB to download, 715 MB on disk). Without it Atlas shows a rough overview."
             }
         ]
     },

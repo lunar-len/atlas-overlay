@@ -72,10 +72,11 @@ https://github.com/lunar-len/atlas-overlay/releases/latest/download/module.json
 
 - **[libWrapper](https://foundryvtt.com/packages/lib-wrapper)** (required) —
   Foundry will prompt you to install it on first activation.
-- **Atlas Overlay: Golarion Map** (recommended) — the full map, zoom levels
-  0–12. Foundry offers it together with Atlas Overlay and also when you update
+- **Atlas Overlay: Golarion Map** (recommended) — a complete copy of the
+  PathfinderWiki map, zoom levels 0–16. Its version is the date of the copy.
+  Foundry offers it together with Atlas Overlay and also when you update
   from an older version: keep it ticked and choose the automatic installation.
-  It is about 110 MB to download and 215 MB on disk. It is a separate module so
+  It is about 210 MB to download and 715 MB on disk. It is a separate module so
   that updates of Atlas Overlay itself stay around 10 MB. Without it, Atlas
   shows the included overview (zoom levels 0–5).
 
@@ -183,15 +184,17 @@ connection tries **Map File**, then the included Golarion
 overview (detail levels 0–5). Finish drafts and close Atlas dialogs if the
 overlay is waiting to switch. Reopen the scene to retry the primary source.
 
-Your own **Map File** must be a single PMTiles v3 MVT archive compatible
-with the bundled Golarion layers. It must support HTTP range requests.
-Keep it outside the module folders, because updates replace them.
+Your own **Map File** must be a single PMTiles v3 archive on a server that
+supports HTTP range requests. An archive with MVT tiles is drawn with the
+bundled Golarion layers. An archive with MLT tiles, the current format of the
+Wiki, needs its `style.json`, `sprites`, `fonts` and `extra` in the same folder.
+Keep your files outside the module folders, because updates replace them.
 
 **Updating from 0.2.x:** the full map moved from the module into the Golarion
 Map module, and the update removes the old copy. Accept the module that Foundry
 offers during the update. It does not have to be enabled in the world. Worlds
-with their own map file keep it. The full map and the overview are snapshots
-and do not follow the Wiki.
+with their own map file keep it. The full map changes only with updates of the
+Golarion Map module, the overview with updates of Atlas Overlay.
 
 ### Development checks
 
@@ -210,12 +213,13 @@ to build the two release ZIPs. The vendoring step verifies the pinned npm
 package. Without it, `python build/package.py` creates a preview that can
 fetch the integrity-checked MapLibre 6 package from registry.npmjs.org
 on first online use in a secure context (HTTPS or localhost). Restrictive
-content policies may block this. Both offline paths include their renderer.
-To build the full map module, run
-`node --max-old-space-size=6000 build/full-map.mjs path/to/golarion.pmtiles`
-(about two minutes), then `python build/package.py --map`. The first step leaves
-out only what cannot be seen: coordinates finer than MapLibre draws and a text
-property that Atlas does not read.
+content policies may block this. The Golarion Map module needs MapLibre 6 too.
+The overview and MVT maps use the included MapLibre 5.
+To build the full map module, run `node build/full-map.mjs`, then
+`python build/package.py --map`. The first step downloads the current Wiki
+build (about 710 MB) into `dist/map`, continues an interrupted download and
+unpacks every tile once to check it. Do not run it more often than you need a
+new map: the Wiki is run by volunteers.
 Use `node build/overview.mjs path/to/golarion.pmtiles` to rebuild the
 overview from a compatible single-file MVT snapshot.
 
@@ -245,7 +249,9 @@ AI coding assistant.
 Source code: **MIT** — see [LICENSE](./LICENSE).
 
 Third-party libraries retain their own licenses; see
-[NOTICE.md](./NOTICE.md) for the full list.
+[NOTICE.md](./NOTICE.md) for the full list. The separate Golarion Map module is
+licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+like the PathfinderWiki map it contains.
 
 Pathfinder, Golarion, and related place names are trademarks of Paizo Inc.
 This module is not affiliated with, endorsed, sponsored, or specifically

@@ -10,8 +10,8 @@ In the maintainer's local copy, read `../../../HANDOFF.md` for work in progress 
 |---|---|
 | `npm test` | Required before every commit. Node 22. Needs no `npm install` |
 | `python tests/preview.py` | Serves a browser preview with a simulated scene. The README lists the source and fixture options |
-| `python build/package.py` | Builds the ZIPs in `dist/` and overwrites those with the same version. `--map` adds the full map module and needs `dist/golarion.pmtiles` |
-| `node --max-old-space-size=6000 build/full-map.mjs <snapshot>` | Shrinks a full MVT snapshot into `dist/golarion.pmtiles` without visible changes. Takes about two minutes |
+| `python build/package.py` | Builds the ZIPs in `dist/` and overwrites those with the same version. `--map` adds the full map module from `dist/map/` |
+| `node build/full-map.mjs` | Copies the current Wiki map (710 MB) into `dist/map/` and checks every tile. Run it only for a new map, not as a test |
 | `node build/vendor-maplibre.mjs` | Downloads MapLibre 6 into `lib/maplibre-6/`, which is not in git |
 | `node --check <file>` | Syntax check. There is no linter or bundler |
 | `npm ci` | Only for updating vendored libraries. Its `postinstall` rewrites files in `lib/`, so check `git status lib/` afterwards |
@@ -22,7 +22,7 @@ Do not run `npm run link`. It is interactive and can delete an existing `modules
 
 The browser loads `scripts/` as native ES modules, so relative imports need the `.js` extension and edits need no build.
 
-There are two renderers. MapLibre 5 in `lib/maplibre-gl` is a global script and draws local MVT maps and the bundled overview. MapLibre 6 is an ES module and draws the online MLT map. Without `lib/maplibre-6`, the module downloads it from npm on first online use and verifies its hash.
+There are two renderers. MapLibre 5 in `lib/maplibre-gl` is a global script and draws MVT maps, such as the bundled overview. MapLibre 6 is an ES module and draws MLT maps: the Golarion Map module and the online sources. Without `lib/maplibre-6`, the module downloads it from npm on first use and verifies its hash.
 
 | Path | Role |
 |---|---|
@@ -34,7 +34,7 @@ There are two renderers. MapLibre 5 in `lib/maplibre-gl` is a global script and 
 | `scripts/dialogs.js` | `SceneDialogs`: one window per key, closed with the scene |
 | `scripts/utils.js` | Escaping, colors, scale fields, context menu, journal access |
 | `lib/` | Vendored or generated code. Do not edit by hand, except `lib/turf/turf-entry.js` |
-| `map-module/` | Manifest of `atlas-overlay-map`, the data module with the full map. The main manifest recommends it |
+| `map-module/` | Manifest, license and notice of `atlas-overlay-map`, the data module with the full map. `build/full-map.mjs` fills in the version. The main manifest recommends it |
 | `build/` | Packaging and map tools |
 | `server/` | Nginx and Caddy proxy examples and a connectivity check, shipped as a separate ZIP |
 | `tests/` | Automated tests with stand-ins for Foundry and MapLibre, plus the browser preview |
@@ -89,7 +89,7 @@ A version bump touches `module.json`, `package.json`, `package-lock.json`, the v
 Publishing a GitHub release runs `.github/workflows/release.yml`. It runs the tests, bundles MapLibre 6, builds the ZIPs with `build/package.py`, and attaches `module.json`, `module.zip` and the server ZIP. Two things are easy to miss:
 
 - `build/package.py` packs a fixed list of files. A new file outside `scripts/`, `styles/` and the fonts folder ships only after you add it there.
-- The full map is not in git, so the workflow cannot build it. It lives in a release of its own with the tag `map`, which must exist before the first code release that recommends it. Upload `dist/atlas-overlay-map.json` as is and `dist/atlas-overlay-map-<version>.zip` as `atlas-overlay-map.zip`. Create that release with `--latest=false`, because the module's manifest URL follows the latest release. For a new map, raise the version in `map-module/module.json` and replace both files in the same release.
+- The full map is not in git, so the workflow cannot build it. It lives in a release of its own with the tag `map`, which must exist before the first code release that recommends it. Upload `dist/atlas-overlay-map.json` as is and `dist/atlas-overlay-map-<version>.zip` as `atlas-overlay-map.zip`. Create that release with `--latest=false`, because the module's manifest URL follows the latest release. For a new map, run `node build/full-map.mjs` and `python build/package.py --map` and replace both files in the same release. The version is the date of the Wiki build.
 
 ## Licensing
 

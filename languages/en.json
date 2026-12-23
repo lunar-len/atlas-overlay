@@ -13,7 +13,7 @@
     "ATLAS.notification.overview": "Atlas is showing the built-in overview (zoom 0-5) because the full map is unavailable. Install the Atlas Overlay: Golarion Map module on the Foundry setup screen, or check Map Source and Map File in the Atlas Overlay settings.",
     "ATLAS.notification.articleError": "Could not load a PathfinderWiki article for this location.",
     "ATLAS.settings.mapTilesUrl.name": "Map File",
-    "ATLAS.settings.mapTilesUrl.hint": "The full map from the Atlas Overlay: Golarion Map module by default. You can choose your own PMTiles v3 file with MVT tiles in Foundry Data or enter an HTTPS URL. Leave empty to use the included overview.",
+    "ATLAS.settings.mapTilesUrl.hint": "The full map from the Atlas Overlay: Golarion Map module by default. You can choose your own PMTiles v3 map in Foundry Data or enter an HTTPS URL. Leave empty to use the included overview.",
     "ATLAS.settings.mapTilesUrl.browse": "Browse for PMTiles file",
     "ATLAS.settings.mapTilesUrl.reload": "Reload the page to apply the new map settings.",
     "ATLAS.settings.pathStyle.name": "Path Line Style",

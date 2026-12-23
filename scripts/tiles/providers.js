@@ -1,7 +1,7 @@
 import * as pm from "../../lib/pmtiles/pmtiles-bundle.js";
 import layers from "../../lib/pathfinder-wiki-maps/src/layers.js";
-import { SplitArchive, timedFetch, readRange, rangeCacheMode, combineSignals } from "./archive.js";
-import { onlineRenderer } from "./renderer.js";
+import { SplitArchive, inflateTile, timedFetch, readRange, rangeCacheMode, combineSignals } from "./archive.js";
+import { wikiRenderer } from "./renderer.js";
 
 export const WIKI = "https://map.pathfinderwiki.com/";
 export const DATA = "modules/atlas-overlay/lib/pathfinder-wiki-maps/data/";
@@ -44,7 +44,7 @@ export function candidates({ mode, local, proxy }) {
     return result;
 }
 
-export function wikiStyle(style, base) {
+export function wikiStyle(style, base, archive = base + "golarion.pmtiles") {
     const source = style?.sources?.golarion;
     if (style?.version !== 8 || source?.type !== "vector" || source.encoding !== "mlt" ||
         !Array.isArray(style.layers) || !style.layers.some(l => l["source-layer"] === "geometry") ||
@@ -55,7 +55,7 @@ export function wikiStyle(style, base) {
     return {
         version: 8, state: style.state, layers: style.layers, sky: style.sky,
         sources: { golarion: { type: "vector", encoding: "mlt", sparse: true, attribution,
-            url: "pmtiles://" + base + "golarion.pmtiles" } },
+            url: "pmtiles://" + archive } },
         sprite: base + "sprites/sprites",
         glyphs: base + "fonts/{fontstack}/{range}.pbf",
         transition: { duration: 300, delay: 0 }
@@ -74,11 +74,12 @@ export function lookupFactory(base, signal) {
         }
         // Only extract the title link. Never mount remote article HTML.
         const html = (await slices.get(key))[id];
-        return typeof html === "string" ? html.match(/^\s*<h3>\s*<a\s+href=["']([^"']+)["']/i)?.[1]?.replaceAll("&amp;", "&") : null;
+        // The other kind of quote may be part of the address, as in "Alyssia's".
+        return typeof html === "string" ? html.match(/^\s*<h3>\s*<a\s+href=(["'])(.+?)\1/i)?.[2].replaceAll("&amp;", "&") : null;
     };
 }
 
-async function online(candidate, signal) {
+async function online(candidate, signal, renderer) {
     const root = candidate.type === "direct" ? WIKI : resolveBase(candidate.proxy);
     const version = await (await timedFetch(root + "latest.json", { signal, cache: "no-store" }, 6000)).json();
     if (!/^\d{10,13}$/.test(String(version))) throw Error("Invalid map build identifier");
@@ -89,7 +90,7 @@ async function online(candidate, signal) {
     const header = await archive.getHeader();
     if (header.tileCompression !== pm.Compression.Unknown || header.internalCompression !== pm.Compression.Gzip)
         throw Error("Unsupported MLT compression");
-    const engine = await onlineRenderer(signal);
+    const engine = await renderer(signal);
     return { archive, engine, style, version, lookup: lookupFactory(base, signal) };
 }
 
@@ -100,7 +101,15 @@ function bundledLayers() {
         { ...layer, layout: { ...layer.layout, "text-rotate": ["coalesce", ["get", "angle"], 0] } });
 }
 
-async function offline(candidate, signal) {
+// A copy of one Wiki build, such as the map module: the style, sprites, fonts and
+// article links lie next to the archive, so all parts come from the same build.
+async function wikiCopy(archive, url, signal, renderer) {
+    const base = new URL(".", url).href;
+    const raw = await (await timedFetch(base + "style.json", { signal })).json();
+    return { archive, style: wikiStyle(raw, base, url), engine: await renderer(signal), lookup: lookupFactory(base, signal) };
+}
+
+async function offline(candidate, signal, renderer) {
     const url = localUrl(candidate.local);
     let overview;
     const download = async () => (await timedFetch(url, { signal, cache: rangeCacheMode() })).arrayBuffer();
@@ -119,12 +128,10 @@ async function offline(candidate, signal) {
         }
         return { data: (await overview).slice(start, start + length) };
     };
-    const archive = new pm.PMTiles({
-        getKey: () => url,
-        getBytes
-    });
+    const archive = new pm.PMTiles({ getKey: () => url, getBytes }, undefined, inflateTile);
     const h = await archive.getHeader();
-    if (h.specVersion !== 3 || h.tileType !== pm.TileType.Mvt) throw Error("Expected a single PMTiles v3 MVT archive");
+    if (h.specVersion === 3 && h.tileType === pm.TileType.Mlt) return wikiCopy(archive, url, signal, renderer);
+    if (h.specVersion !== 3 || h.tileType !== pm.TileType.Mvt) throw Error("Expected a single PMTiles v3 archive with MVT or MLT tiles");
     const style = {
         version: 8, layers: bundledLayers(), sky: { "atmosphere-blend": 0.5 },
         sources: { golarion: { type: "vector", attribution, url: "pmtiles://" + url } },
@@ -134,8 +141,8 @@ async function offline(candidate, signal) {
     return { archive, engine: maplibregl, style };
 }
 
-export async function prepareMap(candidate, signal) {
-    const prepared = await (candidate.local ? offline(candidate, signal) : online(candidate, signal));
+export async function prepareMap(candidate, signal, renderer = wikiRenderer) {
+    const prepared = await (candidate.local ? offline : online)(candidate, signal, renderer);
     signal.throwIfAborted();
     const { engine, archive, lookup } = prepared;
     const protocol = new pm.Protocol();

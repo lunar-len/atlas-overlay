@@ -3,7 +3,7 @@ import argparse
 import json
 import shutil
 from pathlib import Path
-from struct import unpack_from
+from struct import iter_unpack
 from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
 
 root = Path(__file__).resolve().parents[1]
@@ -13,16 +13,17 @@ manifest = json.loads((root / "module.json").read_text(encoding="utf-8"))
 version = manifest["version"]
 
 
-def validate_map(path, overview=False):
+def validate_map(path, tile_type, zooms, minimum):
     with path.open("rb") as f:
         header = f.read(127)
-    if len(header) != 127 or header[:8] != b"PMTiles\x03" or header[99] != 1:
-        raise ValueError(f"{path.name} must be a PMTiles v3 MVT archive")
-    if overview and (header[100:102] != bytes([0, 5]) or path.stat().st_size < 8000000):
-        raise ValueError("Invalid overview zoom range or size")
-    if sum(unpack_from("<QQ", header, 56)) != path.stat().st_size:
+    if len(header) != 127 or header[:8] != b"PMTiles\x03" or header[99] != tile_type:
+        raise ValueError(f"{path.name} must be a PMTiles v3 archive with tiles of type {tile_type}")
+    size = path.stat().st_size
+    if header[100] != 0 or header[101] not in zooms or size < minimum:
+        raise ValueError(f"Invalid zoom range or size of {path.name}")
+    # Metadata, leaf directories and tiles come in any order.
+    if max(offset + length for offset, length in iter_unpack("<QQ", header[24:72])) != size:
         raise ValueError(f"Truncated or unexpected data in {path.name}")
-    return header
 
 
 def bundle(prefix, files, version=version, packed=(".pmtiles",)):
@@ -44,7 +45,7 @@ def main():
     parser.add_argument("--require-renderer", action="store_true", help="Require vendored MapLibre 6")
     args = parser.parse_args()
     dist.mkdir(exist_ok=True)
-    validate_map(root / data / "overview.pmtiles", True)
+    validate_map(root / data / "overview.pmtiles", 1, [5], 8_000_000)
     required = [
         "module.json", "LICENSE", "NOTICE.md", "README.md", "CHANGELOG.md",
         "lib/maplibre-gl/LICENSE.txt", "lib/turf/LICENSE", "lib/turf/turf-bundle.js",
@@ -70,16 +71,19 @@ def main():
     bundle("atlas-overlay-server", {name: root / "server" / name for name in
            ["README.md", "atlas-nginx.conf", "atlas-caddy.conf", "check-map.mjs"]})
     if args.map:
-        full = dist / "golarion.pmtiles"
-        header = validate_map(full)
-        if header[97:99] != b"\x02\x01" or header[100:102] != bytes([0, 12]):
-            raise ValueError("Build the full map with build/full-map.mjs first")
-        source = root / "map-module" / "module.json"
-        info = json.loads(source.read_text(encoding="utf-8"))
-        # The tiles are not compressed, so the ZIP has to do it.
-        bundle(info["id"], {"module.json": source, "NOTICE.md": root / "NOTICE.md",
-                            "golarion.pmtiles": full}, info["version"], packed=())
-        shutil.copyfile(source, dist / f"{info['id']}.json")
+        folder = dist / "map"
+        if not (folder / "module.json").exists():
+            raise ValueError("Download the full map with build/full-map.mjs first")
+        validate_map(folder / "golarion.pmtiles", 6, range(12, 27), 100_000_000)
+        info = json.loads((folder / "module.json").read_text(encoding="utf-8"))
+        files = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*") if p.is_file() and p.suffix != ".part"}
+        missing = {"LICENSE.txt", "NOTICE.md", "style.json", "sprites/sprites.json", "sprites/sprites.png",
+                   *(f"extra/{i}.json" for i in range(10))} - set(files)
+        if missing or not any(name.startswith("fonts/") for name in files):
+            raise ValueError(f"Incomplete map folder: {sorted(missing) or 'fonts'}")
+        # Neighboring tiles are alike, so the ZIP shrinks the archive once more.
+        bundle(info["id"], files, info["version"], packed=())
+        shutil.copyfile(folder / "module.json", dist / f"{info['id']}.json")
 
 
 if __name__ == "__main__":
