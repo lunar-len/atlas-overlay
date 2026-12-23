@@ -1,6 +1,6 @@
 # Atlas Overlay
 
-An interactive 3D globe / 2D map overlay for **Foundry Virtual Tabletop (v13 & v14)**.
+An interactive 3D globe / 2D map overlay for **Foundry Virtual Tabletop v14**.
 Drape a vector world map over any scene, drop persistent markers, draw measured
 paths, and ping locations for the whole party to see.
 
@@ -8,8 +8,11 @@ The full Golarion map works out of the box. Advanced users can stream the
 latest map from PathfinderWiki instead, or supply their own file.
 
 > **Updating from 0.2.x?** Back up your world first. The full map is now a module
-> of its own: accept it when Foundry offers it during the update. See
-> [Map Tiles](#map-tiles) for details.
+> of its own: accept it when Foundry offers it during the update. It is larger
+> than before, see [Map size](#map-size).
+>
+> **Foundry 13:** Atlas Overlay 0.3.0 needs Foundry 14. Foundry 13 refuses the
+> update and keeps 0.2.2, see [Foundry 13](#foundry-13).
 
 ---
 
@@ -77,6 +80,15 @@ No other setup is needed.
 3. Install [libWrapper](https://foundryvtt.com/packages/lib-wrapper), restart
    Foundry and enable both modules in your world.
 
+### Foundry 13
+
+The last version for Foundry 13 is
+[0.2.2](https://github.com/lunar-len/atlas-overlay/releases/tag/v.0.2.2). If it is
+installed, it stays as it is. For a new installation, download `module.zip` from
+that release and extract it into `<FoundryUserData>/Data/modules/atlas-overlay/`.
+Do not use its `module.json` as the manifest URL, because it leads to the latest
+version.
+
 ### Dependencies
 
 - **[libWrapper](https://foundryvtt.com/packages/lib-wrapper)** (required) —
@@ -85,9 +97,25 @@ No other setup is needed.
   PathfinderWiki map, zoom levels 0–16. Its version is the date of the copy.
   Foundry offers it together with Atlas Overlay and also when you update
   from an older version: keep it ticked and choose the automatic installation.
-  It is about 210 MB to download and 715 MB on disk. It is a separate module so
-  that updates of Atlas Overlay itself stay around 10 MB. Without it, Atlas
-  shows the included overview (zoom levels 0–5).
+  Without it, Atlas shows the included overview (zoom levels 0–5).
+
+### Map size
+
+| | 0.2.2 | 0.3.0 |
+| --- | --- | --- |
+| Download | 169 MB | 211 MB for the map, 10 MB for Atlas Overlay |
+| On disk | 251 MB | 715 MB for the map, 12 MB for Atlas Overlay |
+
+The map grew because it now has every zoom level of the PathfinderWiki map. The
+old one stopped at level 12. Levels 13–16, the close-up views of cities, take
+about 600 of the 715 MB. Each level has more tiles than the one before, and
+level 16 alone takes 318 MB. New places hardly matter: levels 0–12 shrank from
+242 to 84 MB, because the Wiki now stores tiles in a more compact format.
+
+Foundry needs about 1 GB of free space while it installs the map. The files are
+on the server only: players load just the parts of the map they look at. The map
+is a module of its own, so updates of Atlas Overlay stay around 10 MB. If space
+is short, skip the map module and use the overview.
 
 ---
 

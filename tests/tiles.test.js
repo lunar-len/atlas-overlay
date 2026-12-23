@@ -454,6 +454,8 @@ const manifest = path => JSON.parse(readFileSync(new URL("../" + path, import.me
 test("Foundry offers the full map module, and the default path leads into it", () => {
     const main = manifest("module.json"), map = manifest("map-module/module.json");
     const offered = main.relationships.recommends.find(m => m.id === map.id);
+    // Foundry 13 keeps 0.2.2. It never installs a module with a higher minimum.
+    for (const { compatibility } of [main, map]) assert.equal(compatibility.minimum, "14");
     assert.equal(offered.manifest, map.manifest);
     assert.ok(offered.reason);
     // As a requirement it would block module settings in worlds that do not enable it.

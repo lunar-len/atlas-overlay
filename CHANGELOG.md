@@ -4,6 +4,8 @@ All notable changes to Atlas Overlay are documented here.
 
 ## 0.3.0
 
+- Requires Foundry 14. Foundry 13 refuses this update and keeps 0.2.2, the last
+  version for it.
 - Added world settings for PathfinderWiki via a reverse proxy, direct access
   and local Golarion maps. Reads versioned split MLT archives on demand.
 - Added a browser cache, source status and fallback to a local map
@@ -13,8 +15,10 @@ All notable changes to Atlas Overlay are documented here.
   during installation and updates. Updates of Atlas itself no longer repeat it.
 - The map in that module is a complete copy of the current PathfinderWiki map
   from December 2026 instead of May 2026. It has 2,754 places instead of 2,004,
-  district borders and zoom levels up to 16 instead of 12. It takes 211 MB to
-  download and 715 MB on disk.
+  district borders and zoom levels up to 16 instead of 12.
+- The map is larger: 211 MB to download and 715 MB on disk. Version 0.2.2 with
+  its map took 169 MB and 251 MB. The new zoom levels 13–16, the close-up views
+  of cities, take about 600 MB of that. Levels 0–12 became smaller.
 - The PathfinderWiki proxy is optional and meant for advanced users. Added Nginx
   and Caddy examples and a connectivity check in the server package. The examples
   also let a Foundry on the GM's own computer read the map through the server.

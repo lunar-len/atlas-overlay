@@ -5,7 +5,7 @@
     "description": "An interactive 3D globe / 2D map overlay for Foundry VTT scenes. Place persistent markers and draw measured paths on top of a vector map, with ping-to-attention, custom marker images, and per-scene enablement. Comes with the full Golarion map as a separate data module. Advanced users can stream PathfinderWiki through a proxy or use their own PMTiles map.",
     "version": "0.3.0",
     "compatibility": {
-        "minimum": "13",
+        "minimum": "14",
         "verified": "14",
         "maximum": "14"
     },
