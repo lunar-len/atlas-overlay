@@ -21,6 +21,10 @@ export function fallbackMessage(type, isGM) {
     return "ATLAS.notification." + (type === "overview" && isGM ? "overview" : "fallback");
 }
 
+// All that decides which map is drawn and what is said about it. An address of
+// a proxy that is not in use, for example, changes nothing.
+const plan = settings => JSON.stringify([candidates(settings), !!settings.local?.trim()]);
+
 export function createMap({ engine, style }, container, view) {
     const map = new engine.Map({
         container, hash: "location", center: view?.center ?? [20, 20], zoom: view?.zoom ?? 3,
@@ -74,10 +78,17 @@ export class MapSession {
         return this.overlay ? { center: this.map.getCenter(), zoom: this.map.getZoom(), is2D: this.overlay.is2D } : this.view;
     }
 
-    // The GM chose another map. Every client draws it without a reload.
+    // The GM saved the map settings. Every client draws another map without a
+    // reload. The first time that a world saves its settings, Foundry reports all
+    // of them, also the ones that stayed the same. A choice can also be taken back
+    // while it waits. In both cases the map is already the right one.
     change(settings) {
         clearTimeout(this.changeTimer);
         if (this.closed) return;
+        if (plan(settings) === plan(this.settings)) {
+            this.waiting = false;
+            return;
+        }
         if (this.busy) {
             if (!this.waiting) this.report("waiting");
             this.waiting = true;

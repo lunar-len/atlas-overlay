@@ -628,6 +628,15 @@ test("another map is drawn without a reload, in the same place and after unsaved
     t.mock.timers.tick(500);
     assert.deepEqual(taken(), ["waiting"]);
     assert.equal(session.settings.local, STANDARD);
+    // Taking the choice back leaves the map alone, and the next choice is announced again.
+    session.change(settings(STANDARD));
+    windows.clear();
+    t.mock.timers.tick(1000);
+    await settle();
+    assert.deepEqual(taken(), []);
+    windows.set("draft", {});
+    session.change(settings(""));
+    assert.deepEqual(taken(), ["waiting"]);
     // The last choice counts.
     session.change(settings("", "proxy"));
     windows.clear();
@@ -635,6 +644,11 @@ test("another map is drawn without a reload, in the same place and after unsaved
     await settle();
     load();
     assert.deepEqual(taken(), ["destroy", "loading proxy", "ready proxy"]);
+
+    // Settings that lead to the same map do not draw it again.
+    session.change({ ...settings("", "proxy") });
+    await settle();
+    assert.deepEqual(taken(), []);
 
     // A choice also helps after every map has failed, and does nothing in a closed scene.
     failing = true;
@@ -680,6 +694,9 @@ test("Foundry offers the standard map module, and the settings lead to the other
     for (const url of links) assert.match(url, /\/releases\/download\/map\//);
     assert.equal(new Set(links).size, 6);
     assert.ok(main.manifest.includes("/releases/latest/"));
+    // The ZIP of this very version. A link to the latest one would install another
+    // version from the manifest of a release that is still being checked.
+    assert.equal(main.download, `https://github.com/lunar-len/atlas-overlay/releases/download/v${main.version}/module.zip`);
     const lang = manifest("languages/en.json");
     assert.ok(lang["ATLAS.notification.overview"].includes(map.title));
     assert.ok(lang["ATLAS.settings.mapTilesUrl.hint"].includes(`"${AUTO}"`));
@@ -880,6 +897,9 @@ test("the release check follows the links that Foundry uses", async () => {
         await assert.rejects(check(tag, "--attached"), /404/);
         files.set(attached("module.json"), main).set(attached("module.zip"), 10);
         assert.deepEqual((await check(tag, "--attached")).map(m => m.size), [101, 211, 10]);
+        files.set(attached("module.json"), { ...main, download: map.download });
+        await assert.rejects(check(tag, "--attached"), /links to .*standard\.zip/);
+        files.set(attached("module.json"), main);
         files.set(main.manifest, main).set(main.download, 0);
         await assert.rejects(check(tag, "--latest"), /Empty file/);
     } finally { globalThis.fetch = saved; }

@@ -5,7 +5,7 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "test": "node --test tests/atlas.test.js tests/tiles.test.js",
+        "test": "node --test tests/atlas.test.js tests/tiles.test.js tests/settings.test.js",
         "link": "node ./build/link-foundry.js",
         "postinstall": "npm run copy-deps",
         "copy-deps": "npm run copy-maplibre && npm run copy-pmtiles-turf",

@@ -16,8 +16,8 @@ All notable changes to Atlas Overlay are documented here.
   instead of reporting an error.
 - Added a smaller map, **Atlas Overlay: Golarion Map (Light)**: 63 MB to download
   and 93 MB on disk instead of 101 MB and 220 MB. It has every place and name of
-  the other maps and the same detail in cities, but simpler lines between them.
-  Its manifest URL is in the settings and in the README.
+  the other maps and street level detail in the cities, but simpler lines between
+  them. Its manifest URL is in the settings and in the README.
 - A small globe shows one name, Golarion, instead of the names on the map, which
   covered the planet when you zoomed far out.
 - Added the world setting **Distance Units**: path lengths in kilometers and meters

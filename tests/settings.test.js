@@ -1,0 +1,225 @@
+// The settings window and how its changes reach the open scene, with scripts/module.js as Foundry loads it.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { TestElement, testDocument } from "./dom.js";
+
+const ID = "atlas-overlay";
+const lang = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
+const overview = readFileSync(new URL("../lib/pathfinder-wiki-maps/data/overview.pmtiles", import.meta.url));
+const hooks = {}, specs = new Map(), stored = new Map(), notices = [], copied = [], maps = [];
+const notify = kind => text => notices.push([kind, text]);
+const format = (key, data = {}) => (lang[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => data[name]);
+let broken = false;
+
+globalThis.HTMLElement = TestElement;
+globalThis.document = testDocument();
+globalThis.window = { devicePixelRatio: 1 };
+globalThis.location = { origin: "https://game.example" };
+globalThis.Hooks = { on: (name, fn) => { hooks[name] = fn; }, once: (name, fn) => { hooks[name] = fn; }, call() {} };
+globalThis.foundry = { utils: { debounce: fn => fn } };
+globalThis.ui = { controls: { render() {} }, notifications: { info: notify("info"), warn: notify("warn"), error: notify("error") } };
+globalThis.game = {
+    user: { isGM: true }, modules: new Map([[ID, {}]]), i18n: { localize: key => format(key), format },
+    clipboard: { copyPlainText: async text => { copied.push(text); } },
+    settings: { register: (_id, key, spec) => specs.set(key, spec), get: (_id, key) => stored.has(key) ? stored.get(key) : specs.get(key).default }
+};
+// Serves the overview for every address, as if it were the wanted map.
+globalThis.fetch = async (_url, { headers }) => {
+    if (broken) throw Error("offline");
+    const [start, end] = headers.Range.slice(6).split("-").map(Number);
+    return new Response(overview.subarray(start, end + 1), { status: 206, headers: { "content-range": `bytes ${start}-${end}/${overview.length}` } });
+};
+globalThis.maplibregl = { addProtocol() {}, Map: class {
+    keyboard = { disable() {} };
+    dragRotate = { disable() {} };
+    constructor({ container, style }) { maps.push(this); Object.assign(this, { container, url: style.sources.golarion.url }); }
+    on() {}
+    once() {}
+    remove() { this.removed = true; }
+} };
+await import("../scripts/module.js");
+hooks.init();
+
+const { MAPS } = await import("../scripts/tiles/providers.js");
+const [FULL, STANDARD, LIGHT] = MAPS.map(map => map.local);
+const OWN = "pmtiles:///atlas-overlay/golarion.pmtiles";
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
+
+function world(values = {}, installed = []) {
+    stored.clear();
+    for (const [key, value] of Object.entries(values)) stored.set(key, value);
+    game.modules = new Map([[ID, {}], ...MAPS.filter(map => installed.includes(map.type)).map(map => [map.id, {}])]);
+    for (const list of [notices, copied, maps]) list.length = 0;
+}
+
+// Foundry 14 saves every setting of the window. It creates those that were never
+// saved, which calls onChange with the default too, and skips the unchanged rest.
+function save(values) {
+    for (const [key, { config, onChange }] of specs) {
+        if (!config) continue;
+        const value = values[key] ?? game.settings.get(ID, key), known = stored.has(key) && stored.get(key) === value;
+        stored.set(key, value);
+        if (!known) onChange?.(value);
+    }
+}
+
+function openSettings() {
+    const root = new TestElement("form");
+    root.innerHTML = [...specs].filter(([, { config }]) => config).map(([key, { choices }]) => `<div class="form-group"><label>${key}</label><div class="form-fields">` +
+        (choices ? `<select name="${ID}.${key}">${Object.keys(choices).map(value => `<option value="${value}">${value}</option>`).join("")}</select>` : `<input type="text" name="${ID}.${key}">`) +
+        `</div><p class="hint">hint</p></div>`).join("");
+    const field = key => root.querySelector(`[name="${ID}.${key}"]`);
+    for (const [key, { config }] of specs) if (config) field(key).value = game.settings.get(ID, key);
+    hooks.renderSettingsConfig({}, root);
+    const list = root.querySelector("#atlas-map-picker");
+    const change = (input, value) => { input.value = value; input.dispatchEvent(new Event("change")); };
+    return {
+        root, list, change, field,
+        choose: value => {
+            assert.ok(list.options.some(o => o.value === value && !o.disabled), value);
+            change(list, value);
+        },
+        // The entry of the list, the values that Foundry will save, and the fields on screen.
+        state: () => [list.value, field("mapSource").value, field("mapLocalFile").value,
+            ["mapSource", "mapLocalFile", "mapProxy"].filter(key => !field(key).closest(".form-group").classList.contains("atlas-unused")).join()]
+    };
+}
+
+test("the settings window has one list that fills in the stored map settings", () => {
+    world({}, ["standard", "light"]);
+    const { root, list, choose, state } = openSettings();
+    assert.ok(root.querySelector(".atlas-map-info"));
+    assert.equal(list.name, undefined, "Foundry must not take the list for a setting");
+    assert.deepEqual(list.options.map(o => [o.value, o.disabled]), [["auto", false], ["full", true], ["standard", false], ["light", false],
+        ["overview", false], ["local", false], ["proxy", false], ["direct", false]]);
+    assert.deepEqual(state(), ["auto", "local", "auto", ""]);
+    choose("light");
+    assert.deepEqual(state(), ["light", "local", LIGHT, ""]);
+    choose("proxy");
+    assert.deepEqual(state(), ["proxy", "proxy", LIGHT, "mapProxy"]);
+    choose("direct");
+    assert.deepEqual(state(), ["direct", "direct", LIGHT, ""]);
+    choose("overview");
+    assert.deepEqual(state(), ["overview", "local", "", ""]);
+    choose("local");
+    assert.equal(state()[3], "mapLocalFile");
+    choose("auto");
+    assert.deepEqual(state(), ["auto", "local", "auto", ""]);
+    // The search of Foundry counts hidden rows, so it has to find the list as well.
+    assert.ok(list.matches("[data-searchable]") && /proxy/i.test(list.textContent));
+
+    // Rendering the window again must not add a second list.
+    hooks.renderSettingsConfig({}, root);
+    assert.equal(root.querySelectorAll(".atlas-map-picker").length, 1);
+});
+
+test("opening the settings window changes no stored value", () => {
+    for (const mapSource of ["local", "proxy", "direct"])
+        for (const mapLocalFile of ["auto", "", OWN, "https://maps.example/own.pmtiles", FULL, STANDARD]) {
+            world({ mapSource, mapLocalFile }, ["standard"]);
+            assert.deepEqual(openSettings().state().slice(1, 3), [mapSource, mapLocalFile]);
+        }
+});
+
+test("the path to an own map survives a look at the other entries", () => {
+    for (const mode of ["local", "proxy", "direct"]) {
+        world({ mapSource: mode, mapLocalFile: OWN }, ["standard"]);
+        const { choose, state, field, change } = openSettings(), start = state();
+        for (const other of ["auto", "standard", "overview"]) {
+            choose(other);
+            assert.equal(state()[0], other);
+            choose(mode);
+            assert.deepEqual(state(), start, `${mode} after ${other}`);
+        }
+        choose("auto");
+        choose("local");
+        assert.deepEqual(state(), ["local", "local", OWN, "mapLocalFile"]);
+        // A path typed a moment ago is kept as well.
+        change(field("mapLocalFile"), "maps/new.pmtiles");
+        choose("overview");
+        choose("proxy");
+        assert.deepEqual(state().slice(0, 3), ["proxy", "proxy", "maps/new.pmtiles"]);
+    }
+});
+
+test("the list follows a typed path and Reset Defaults", () => {
+    world({ mapSource: "proxy", mapLocalFile: OWN }, ["standard"]);
+    const { field, change, choose, state } = openSettings();
+    // Foundry resets the fields one by one and sends "change" to each.
+    for (const key of ["mapLocalFile", "mapSource", "mapProxy"]) change(field(key), specs.get(key).default);
+    assert.deepEqual(state(), ["auto", "local", "auto", ""]);
+    choose("local");
+    assert.equal(field("mapLocalFile").value, OWN, "the path is still there until the window closes");
+    change(field("mapLocalFile"), "/modules/atlas-overlay-map-standard/golarion.pmtiles");
+    assert.equal(state()[0], "standard");
+    change(field("mapLocalFile"), "maps/own.pmtiles");
+    assert.deepEqual(state(), ["local", "local", "maps/own.pmtiles", "mapLocalFile"]);
+});
+
+test("the settings copy the links of the maps that are not installed", async () => {
+    world({}, ["standard"]);
+    const buttons = openSettings().root.querySelector(".atlas-more-maps").querySelectorAll("button");
+    for (const button of buttons) button.dispatchEvent(new Event("click"));
+    await settle();
+    assert.deepEqual(copied, [MAPS[0].manifest, MAPS[2].manifest]);
+    world({}, ["full", "standard", "light"]);
+    assert.equal(openSettings().root.querySelector(".atlas-more-maps").hidden, true);
+});
+
+test("saving the settings draws another map in the open scene, but never the same one again", async t => {
+    world();
+    // An open map waits 40 seconds before it gives up.
+    t.after(() => hooks.canvasTearDown());
+    const canvas = { scene: { id: "s", getFlag: () => true } }, container = () => document.getElementById("maplibre-container");
+    hooks.canvasReady(canvas);
+    await settle();
+    assert.equal(maps.length, 1);
+    assert.equal(maps[0].container, container());
+    assert.ok(container().isConnected);
+
+    // A world that saves its settings for the first time reports all of them.
+    save({ pathStyle: "dashed" });
+    save({ mapProxy: "/another/" });
+    await settle();
+    assert.equal(maps.length, 1);
+    assert.ok(!maps[0].removed);
+
+    save({ mapLocalFile: OWN });
+    await settle();
+    assert.equal(maps.length, 2);
+    assert.ok(maps[0].removed);
+    assert.match(maps[1].url, /\/atlas-overlay\/golarion\.pmtiles$/);
+    assert.equal(document.querySelectorAll("#maplibre-container").length, 1);
+
+    // The container goes when every map has failed, and returns for the next choice.
+    broken = true;
+    save({ mapLocalFile: "" });
+    await settle();
+    assert.equal(container(), null);
+    assert.equal(notices.at(-1)[0], "error");
+    broken = false;
+    save({ mapLocalFile: OWN });
+    await settle();
+    assert.equal(maps.at(-1).container, container());
+    assert.ok(container().isConnected);
+
+    // Without a scene there is nothing to draw.
+    hooks.canvasTearDown();
+    const count = maps.length;
+    save({ mapLocalFile: "" });
+    await settle();
+    assert.equal(maps.length, count);
+    assert.equal(container(), null);
+});
+
+test("the overview is reported anew when the GM chooses it instead of a missing map", async t => {
+    world();
+    t.after(() => hooks.canvasTearDown());
+    hooks.canvasReady({ scene: { id: "s", getFlag: () => true } });
+    await settle();
+    // Both settings draw the overview, but the first one calls it a fallback.
+    save({ mapLocalFile: "" });
+    await settle();
+    assert.equal(maps.length, 2);
+});

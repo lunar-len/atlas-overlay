@@ -72,8 +72,9 @@ export function addMapPicker(root) {
 
     const row = document.createElement("div");
     row.className = "form-group atlas-map-picker";
-    // Without a name, Foundry does not take the list for a setting.
-    row.innerHTML = `<label for="atlas-map-picker"></label><div class="form-fields"><select id="atlas-map-picker"></select></div><p class="hint"></p>`;
+    // Without a name, Foundry does not take the list for a setting. Its search
+    // looks at the entries too, because it also counts the rows hidden below.
+    row.innerHTML = `<label for="atlas-map-picker"></label><div class="form-fields"><select id="atlas-map-picker" data-searchable></select></div><p class="hint"></p>`;
     const select = row.querySelector("select"), hint = row.querySelector(".hint");
     row.querySelector("label").textContent = text("name");
     const online = Object.assign(document.createElement("optgroup"), { label: text("online") });
@@ -90,10 +91,15 @@ export function addMapPicker(root) {
             input.closest(".form-group").classList.toggle("atlas-unused", !used);
     };
     const refresh = () => show(chosenMap(read()));
-    let own = chosenMap(read()) === "local" ? local.value : null;
+    // The own file and the online sources use the path in Map File, the other
+    // entries replace it. Keep it, so that going back restores it.
+    const usesPath = choice => ["local", "proxy", "direct"].includes(choice);
+    let path = null;
+    const keepPath = () => { if (usesPath(chosenMap(read()))) path = local.value; };
+    keepPath();
     select.addEventListener("change", () => {
-        if (chosenMap(read()) === "local") own = local.value;
-        const next = settingsFor(select.value, { local: select.value === "local" ? own ?? local.value : local.value });
+        keepPath();
+        const next = settingsFor(select.value, { local: usesPath(select.value) ? path ?? local.value : local.value });
         mode.value = next.mode;
         local.value = next.local;
         // The own file has no path yet, so the fields still name another map.

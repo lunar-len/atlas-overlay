@@ -17,10 +17,9 @@ export async function checkRelease(manifest, maps, tag, stage) {
         return response;
     };
     // Foundry reads the manifest first and then downloads the ZIP it names.
-    const check = async (id, url, download) => {
-        const found = await (await request(url)).json();
+    const check = async (id, url) => {
+        const found = await (await request(url)).json(), { download } = found;
         if (found.id !== id) throw Error(`${url} describes ${found.id} instead of ${id}`);
-        download ??= found.download;
         const size = Number((await request(download, { method: "HEAD" })).headers.get("content-length"));
         if (!size) throw Error(`Empty file ${download}`);
         return { id, version: found.version, download, size };
@@ -34,8 +33,10 @@ export async function checkRelease(manifest, maps, tag, stage) {
     if (new Set(result.map(map => map.version)).size > 1) throw Error("The maps come from different Wiki builds");
     const link = url => stage === "--attached" ? url.replace("/latest/download/", `/download/${tag}/`) : url;
     if (stage) {
-        result.push(await check(id, link(manifest.manifest), link(manifest.download)));
-        if (result.at(-1).version !== version) throw Error(`Found version ${result.at(-1).version} instead of ${version}`);
+        const found = await check(id, link(manifest.manifest));
+        if (found.version !== version) throw Error(`Found version ${found.version} instead of ${version}`);
+        if (found.download !== manifest.download) throw Error(`The manifest links to ${found.download}`);
+        result.push(found);
     }
     return result;
 }
