@@ -91,15 +91,15 @@ export function addMapPicker(root) {
             input.closest(".form-group").classList.toggle("atlas-unused", !used);
     };
     const refresh = () => show(chosenMap(read()));
-    // The own file and the online sources use the path in Map File, the other
-    // entries replace it. Keep it, so that going back restores it.
-    const usesPath = choice => ["local", "proxy", "direct"].includes(choice);
-    let path = null;
-    const keepPath = () => { if (usesPath(chosenMap(read()))) path = local.value; };
-    keepPath();
+    // Most entries replace the path in Map File. Keep the path to an own file, also
+    // when it is the backup of an online source, for the entry that edits it. An
+    // online source takes the map chosen just before it as its backup.
+    let own = null;
+    const keepOwn = () => { if (chosenMap({ local: local.value }) === "local") own = local.value; };
+    keepOwn();
     select.addEventListener("change", () => {
-        keepPath();
-        const next = settingsFor(select.value, { local: usesPath(select.value) ? path ?? local.value : local.value });
+        keepOwn();
+        const next = settingsFor(select.value, { local: select.value === "local" ? own ?? local.value : local.value });
         mode.value = next.mode;
         local.value = next.local;
         // The own file has no path yet, so the fields still name another map.

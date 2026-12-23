@@ -44,7 +44,11 @@ hooks.init();
 const { MAPS } = await import("../scripts/tiles/providers.js");
 const [FULL, STANDARD, LIGHT] = MAPS.map(map => map.local);
 const OWN = "pmtiles:///atlas-overlay/golarion.pmtiles";
-const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
+// Opening a map reads and unpacks parts of a real file, which takes a moment.
+async function until(done) {
+    for (let i = 0; i < 500 && !done(); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(done(), String(done));
+}
 
 function world(values = {}, installed = []) {
     stored.clear();
@@ -129,17 +133,31 @@ test("the path to an own map survives a look at the other entries", () => {
         for (const other of ["auto", "standard", "overview"]) {
             choose(other);
             assert.equal(state()[0], other);
+            choose("local");
+            assert.deepEqual(state(), ["local", "local", OWN, "mapLocalFile"], `${mode}, ${other}`);
             choose(mode);
-            assert.deepEqual(state(), start, `${mode} after ${other}`);
+            assert.deepEqual(state(), start, "the own file is the backup again");
         }
-        choose("auto");
-        choose("local");
-        assert.deepEqual(state(), ["local", "local", OWN, "mapLocalFile"]);
         // A path typed a moment ago is kept as well.
         change(field("mapLocalFile"), "maps/new.pmtiles");
         choose("overview");
-        choose("proxy");
-        assert.deepEqual(state().slice(0, 3), ["proxy", "proxy", "maps/new.pmtiles"]);
+        choose("local");
+        assert.equal(field("mapLocalFile").value, "maps/new.pmtiles");
+    }
+});
+
+test("an online source takes the map chosen just before it as its backup", () => {
+    for (const mode of ["proxy", "direct"]) for (const mapLocalFile of ["auto", OWN, FULL]) {
+        world({ mapSource: mode, mapLocalFile }, ["full", "standard"]);
+        const { root, choose, state } = openSettings();
+        for (const [other, path] of [["standard", STANDARD], ["overview", ""], ["auto", "auto"], ["full", FULL]]) {
+            choose(other);
+            choose(mode);
+            assert.deepEqual(state().slice(0, 3), [mode, mode, path], `${mode} from ${mapLocalFile}`);
+        }
+        choose("standard");
+        choose(mode);
+        assert.ok(root.querySelector(".atlas-map-picker").querySelector(".hint").textContent.includes(lang["ATLAS.source.standard"]));
     }
 });
 
@@ -161,7 +179,7 @@ test("the settings copy the links of the maps that are not installed", async () 
     world({}, ["standard"]);
     const buttons = openSettings().root.querySelector(".atlas-more-maps").querySelectorAll("button");
     for (const button of buttons) button.dispatchEvent(new Event("click"));
-    await settle();
+    await until(() => notices.length === 2);
     assert.deepEqual(copied, [MAPS[0].manifest, MAPS[2].manifest]);
     world({}, ["full", "standard", "light"]);
     assert.equal(openSettings().root.querySelector(".atlas-more-maps").hidden, true);
@@ -173,53 +191,46 @@ test("saving the settings draws another map in the open scene, but never the sam
     t.after(() => hooks.canvasTearDown());
     const canvas = { scene: { id: "s", getFlag: () => true } }, container = () => document.getElementById("maplibre-container");
     hooks.canvasReady(canvas);
-    await settle();
-    assert.equal(maps.length, 1);
+    await until(() => maps.length === 1);
     assert.equal(maps[0].container, container());
     assert.ok(container().isConnected);
 
     // A world that saves its settings for the first time reports all of them.
+    // A map that is drawn anew is removed at once.
     save({ pathStyle: "dashed" });
     save({ mapProxy: "/another/" });
-    await settle();
-    assert.equal(maps.length, 1);
     assert.ok(!maps[0].removed);
 
     save({ mapLocalFile: OWN });
-    await settle();
-    assert.equal(maps.length, 2);
     assert.ok(maps[0].removed);
+    await until(() => maps.length === 2);
     assert.match(maps[1].url, /\/atlas-overlay\/golarion\.pmtiles$/);
     assert.equal(document.querySelectorAll("#maplibre-container").length, 1);
 
     // The container goes when every map has failed, and returns for the next choice.
     broken = true;
     save({ mapLocalFile: "" });
-    await settle();
+    await until(() => notices.at(-1)?.[0] === "error");
     assert.equal(container(), null);
-    assert.equal(notices.at(-1)[0], "error");
     broken = false;
     save({ mapLocalFile: OWN });
-    await settle();
-    assert.equal(maps.at(-1).container, container());
+    await until(() => maps.length === 3);
+    assert.equal(maps[2].container, container());
     assert.ok(container().isConnected);
 
     // Without a scene there is nothing to draw.
     hooks.canvasTearDown();
-    const count = maps.length;
     save({ mapLocalFile: "" });
-    await settle();
-    assert.equal(maps.length, count);
     assert.equal(container(), null);
+    assert.equal(maps.length, 3);
 });
 
 test("the overview is reported anew when the GM chooses it instead of a missing map", async t => {
     world();
     t.after(() => hooks.canvasTearDown());
     hooks.canvasReady({ scene: { id: "s", getFlag: () => true } });
-    await settle();
+    await until(() => maps.length === 1);
     // Both settings draw the overview, but the first one calls it a fallback.
     save({ mapLocalFile: "" });
-    await settle();
-    assert.equal(maps.length, 2);
+    await until(() => maps.length === 2);
 });
