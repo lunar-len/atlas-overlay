@@ -33,6 +33,7 @@
     "ATLAS.source.overview": "Обзорная карта (масштабы 0-5)",
     "ATLAS.source.pending": "Карта недоступна. Закончи правку и закрой окна Atlas, чтобы перейти на запасную.",
     "ATLAS.source.waiting": "Ведущий выбрал другую карту. Закончи правку и закрой окна Atlas, чтобы перейти на неё.",
+    "ATLAS.planet": "Голарион",
     "ATLAS.credits.name": "Авторы карты",
     "ATLAS.credits.hint": "Карту Голариона делает картографический проект PathfinderWiki и его участники.",
     "ATLAS.credits.show": "Ссылки и лицензия",

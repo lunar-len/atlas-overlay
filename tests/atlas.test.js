@@ -720,7 +720,13 @@ test("a small globe shows one name in the middle instead of the names of the map
         addSource() {}, getSource: () => ({ setData: value => data.push(value) }), addLayer: layer => layers.set(layer.id, layer),
         getCenter: () => center, getZoom: () => zoom, setPaintProperty: (id, key, value) => { assert.deepEqual([id, key], ["planet-label", "text-translate"]); shift = value; }
     };
-    const label = new PlanetLabel(map), visible = () => [...layers.values()].filter(layer => layer.layout.visibility !== "none").map(layer => layer.id);
+    const { localize } = game.i18n, planet = lang => JSON.parse(readFileSync(new URL(`../languages/${lang}.json`, import.meta.url)))["ATLAS.planet"];
+    // The name follows the language of the interface.
+    game.i18n.localize = key => key === "ATLAS.planet" ? planet("ru") : key;
+    const label = new PlanetLabel(map);
+    game.i18n.localize = localize;
+    assert.deepEqual(["en", "ru"].map(planet), ["Golarion", "Голарион"]);
+    const visible = () => [...layers.values()].filter(layer => layer.layout.visibility !== "none").map(layer => layer.id);
     const update = diameter => { zoom = Math.log2(diameter * Math.PI / 512 * Math.cos(center.lat * Math.PI / 180)); label.update(diameter); };
 
     update(900);
@@ -728,7 +734,7 @@ test("a small globe shows one name in the middle instead of the names of the map
     assert.equal(changes, 0, "nothing to do on a big globe");
     update(200);
     assert.deepEqual(visible(), ["ocean", "pins", "planet-label"]);
-    assert.equal(layers.get("planet-label").layout["text-field"], "Golarion");
+    assert.equal(layers.get("planet-label").layout["text-field"], "Голарион");
     // The letters shrink with the planet but stay readable, and the word stays on the disc.
     assert.equal(data.at(-1).properties.size, 30);
     update(80);

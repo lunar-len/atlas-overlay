@@ -25,7 +25,8 @@ All notable changes to Atlas Overlay are documented here.
   **Current Map** as before, players under the new entry **Map Authors**.
 - Added the world setting **Distance Units**: path lengths in kilometers and meters
   (default) or in miles and feet. Saved paths do not change.
-- Added a Russian interface. The names on the map stay English.
+- Added a Russian interface. The names on the map stay English, except for the one on
+  a small globe.
 
 ## 0.3.0
 

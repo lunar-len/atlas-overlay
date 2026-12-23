@@ -10,11 +10,12 @@ export class PlanetLabel {
         this.names = map.getStyle().layers.filter(layer => layer.type === "symbol" && layer.source === "golarion")
             .map(({ id }) => [id, map.getLayoutProperty(id, "visibility") ?? "visible"]);
         map.addSource(ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-        // Same font and colors as the names of nations on the map.
+        // Same font and colors as the names of nations on the map. Those come with the
+        // map in English, but this one is a text of Atlas and follows the interface.
         map.addLayer({
             id: ID, type: "symbol", source: ID,
             layout: {
-                visibility: "none", "text-field": "Golarion", "text-font": ["NotoSans-Medium"], "text-size": ["get", "size"],
+                visibility: "none", "text-field": game.i18n.localize("ATLAS.planet"), "text-font": ["NotoSans-Medium"], "text-size": ["get", "size"],
                 "text-allow-overlap": true, "text-ignore-placement": true
             },
             paint: { "text-color": "#FFF", "text-halo-color": "#112A61", "text-halo-width": 1.5, "text-translate-transition": { duration: 0 } }
@@ -31,7 +32,7 @@ export class PlanetLabel {
             this.map.setLayoutProperty(ID, "visibility", show ? "visible" : "none");
         }
         if (!show) return;
-        // The word is about four times as wide as its letters are high.
+        // The word is four to five times as wide as its letters are high.
         const size = Math.round(Math.min(36, Math.max(10, diameter * 0.15)));
         if (size !== this.size) {
             this.size = size;

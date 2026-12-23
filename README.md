@@ -52,7 +52,7 @@ PathfinderWiki instead, or supply their own file.
   Entry if the user has at least Limited permission on it. Pins without a
   journal are visible to everyone.
 - **English and Russian interface** — follows the language of Foundry. The names
-  on the map are English.
+  on the map are English, except for the one on a small globe.
 
 ---
 
