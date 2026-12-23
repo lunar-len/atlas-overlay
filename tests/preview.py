@@ -48,4 +48,5 @@ class Handler(BaseHTTPRequestHandler):
         pass
 if __name__ == '__main__':
     print("http://127.0.0.1:18317/tests/preview.html",flush=True)
+    ThreadingHTTPServer.request_queue_size = 128 # The page asks for many files at once.
     ThreadingHTTPServer(('127.0.0.1',18317), Handler).serve_forever()
