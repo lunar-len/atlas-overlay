@@ -10,9 +10,10 @@ In the maintainer's local copy, read `../../../HANDOFF.md` for work in progress 
 |---|---|
 | `npm test` | Required before every commit. Node 22. Needs no `npm install` |
 | `python tests/preview.py` | Serves a browser preview with a simulated scene. The README lists the source and fixture options |
-| `python build/package.py` | Builds the ZIPs in `dist/` and overwrites those with the same version. `--map` adds the full map module from `dist/map/` |
+| `python build/package.py` | Builds the ZIPs in `dist/` and overwrites those with the same version. `--map` adds both map modules from `dist/map-standard/` and `dist/map/` |
 | `node build/check-release.mjs <tag> [--attached \| --latest]` | Follows the links that Foundry uses to install the published modules |
 | `node build/full-map.mjs` | Copies the current Wiki map (710 MB) into `dist/map/` and checks every tile. Run it only for a new map, not as a test |
+| `node build/standard-map.mjs` | Makes the standard map in `dist/map-standard/` from `dist/map/`. Takes a minute and downloads nothing |
 | `node build/vendor-maplibre.mjs` | Downloads MapLibre 6 into `lib/maplibre-6/`, which is not in git |
 | `node --check <file>` | Syntax check. There is no linter or bundler |
 | `npm ci` | Only for updating vendored libraries. Its `postinstall` rewrites files in `lib/`, so check `git status lib/` afterwards |
@@ -23,7 +24,7 @@ Do not run `npm run link`. It is interactive and can delete an existing `modules
 
 The browser loads `scripts/` as native ES modules, so relative imports need the `.js` extension and edits need no build.
 
-There are two renderers. MapLibre 5 in `lib/maplibre-gl` is a global script and draws MVT maps, such as the bundled overview. MapLibre 6 is an ES module and draws MLT maps: the Golarion Map module and the online sources. Without `lib/maplibre-6`, the module downloads it from npm on first use and verifies its hash.
+There are two renderers. MapLibre 5 in `lib/maplibre-gl` is a global script and draws MVT maps, such as the bundled overview. MapLibre 6 is an ES module and draws MLT maps: the two Golarion Map modules and the online sources. Without `lib/maplibre-6`, the module downloads it from npm on first use and verifies its hash.
 
 | Path | Role |
 |---|---|
@@ -35,7 +36,7 @@ There are two renderers. MapLibre 5 in `lib/maplibre-gl` is a global script and 
 | `scripts/dialogs.js` | `SceneDialogs`: one window per key, closed with the scene |
 | `scripts/utils.js` | Escaping, colors, scale fields, context menu, journal access |
 | `lib/` | Vendored or generated code. Do not edit by hand, except `lib/turf/turf-entry.js` |
-| `map-module/` | Manifest, license and notice of `atlas-overlay-map`, the data module with the full map. `build/full-map.mjs` fills in the version. The main manifest recommends it |
+| `map-module/` | Manifests, license and notice of the two data modules: `atlas-overlay-map-standard`, which the main manifest recommends, and the optional `atlas-overlay-map` with the full map, which only the README links to. The build scripts fill in the version |
 | `build/` | Packaging and map tools |
 | `server/` | Nginx and Caddy proxy examples and a connectivity check, shipped as a separate ZIP |
 | `tests/` | Automated tests with stand-ins for Foundry and MapLibre, plus the browser preview |
@@ -51,7 +52,7 @@ Existing scenes must keep working. Ask the maintainer before changing a shape be
 | Scene flag | `paths` | Array of records with `id`, `points`, `totalDistance` in kilometers and style fields |
 | Token and Note flags | `iconScale`, `labelScale` | Multiplier from 0.01 to 2 |
 | World settings | `mapSource`, `mapProxy`, `mapLocalFile`, `wikiAccess`, `pathStyle` | See `scripts/module.js` |
-| Hidden world setting | `mapTilesUrl` | Map path from 0.2.x. Read-only, supplies the defaults for the new settings. The old bundled path is replaced by the path of the map module |
+| Hidden world setting | `mapTilesUrl` | Map path from 0.2.x. Read-only, supplies the defaults for the new settings. The old bundled path is replaced by `auto`, which stands for the best installed map (`MAPS` in `scripts/tiles/providers.js`) |
 
 Scene flags and world settings reach every connected client. Hiding something in the interface does not keep it secret from players.
 
@@ -87,12 +88,12 @@ Check Foundry APIs against the documentation: <https://foundryvtt.com/api/v14/>.
 
 A version bump touches `module.json`, `package.json`, `package-lock.json`, `server/README.md` and `CHANGELOG.md`.
 
-A pull request runs `.github/workflows/test.yml`: the tests and a trial build. Publishing a GitHub release runs `.github/workflows/release.yml` as it is in the tagged commit. It runs the tests, bundles MapLibre 6, builds the ZIPs with `build/package.py`, and attaches `module.zip`, the server ZIP and `module.json`. The full map is not in git and is uploaded by hand to a release of its own with the tag `map`. The manifest URL of the module follows the latest release, so only a finished code release may be marked as latest. The order:
+A pull request runs `.github/workflows/test.yml`: the tests and a trial build. Publishing a GitHub release runs `.github/workflows/release.yml` as it is in the tagged commit. It runs the tests, bundles MapLibre 6, builds the ZIPs with `build/package.py`, and attaches `module.zip`, the server ZIP and `module.json`. The maps are not in git and are uploaded by hand to a release of its own with the tag `map`. The manifest URL of the module follows the latest release, so only a finished code release may be marked as latest. The order:
 
 1. Merge the release branch into `main`. A tag on an older commit would run the older workflow.
-2. For a new map, run `node build/full-map.mjs` and `python build/package.py --map`, check the map in Foundry and upload both files. The version is the date of the Wiki build. The first time: `gh release create map dist/atlas-overlay-map.zip dist/atlas-overlay-map.json --target main --latest=false --title "Golarion Map" --notes "…"`. Later: `gh release upload map dist/atlas-overlay-map.zip dist/atlas-overlay-map.json --clobber`.
-3. `gh release create v0.3.0 --target main --latest=false --title v0.3.0 --notes-file <file>` and wait for the workflow. It fails if the tag does not match `module.json` or the map module is missing.
-4. `gh release edit v0.3.0 --latest`, then `node build/check-release.mjs v0.3.0 --latest`. Install both modules in Foundry from the manifest URL.
+2. For a new map, run `node build/full-map.mjs`, `node build/standard-map.mjs` and `python build/package.py --map`, check both maps in Foundry and upload all four files together. The version is the date of the Wiki build. The first time: `gh release create map dist/atlas-overlay-map-standard.zip dist/atlas-overlay-map-standard.json dist/atlas-overlay-map.zip dist/atlas-overlay-map.json --target main --latest=false --title "Golarion Map" --notes-file <file>`. Later: `gh release upload map` with the same four files and `--clobber`.
+3. `gh release create v0.3.0 --target main --latest=false --title v0.3.0 --notes-file <file>` and wait for the workflow. It fails if the tag does not match `module.json` or a map module is missing.
+4. `gh release edit v0.3.0 --latest`, then `node build/check-release.mjs v0.3.0 --latest`. Install Atlas Overlay and the full map in Foundry from their manifest URLs.
 
 `build/package.py` packs a fixed list of files. A new file outside `scripts/`, `styles/` and the fonts folder ships only after you add it there.
 

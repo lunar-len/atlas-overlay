@@ -1,6 +1,6 @@
-// Read a PMTiles v3 archive of the PathfinderWiki map entry by entry.
-import { openSync, readSync, closeSync, fstatSync } from "node:fs";
-import { gunzipSync, inflateRawSync } from "node:zlib";
+// Read a PMTiles v3 archive of the PathfinderWiki map entry by entry and write a smaller one.
+import { openSync, readSync, closeSync, fstatSync, writeSync } from "node:fs";
+import { gunzipSync, gzipSync, inflateRawSync } from "node:zlib";
 import { bytesToHeader } from "../lib/pmtiles/pmtiles-bundle.js";
 
 export function openArchive(path) {
@@ -22,7 +22,7 @@ export function openArchive(path) {
         }
     }
     return {
-        header, entries,
+        header, head, read, entries,
         size: fstatSync(fd).size,
         tile: entry => inflateRawSync(read(header.tileDataOffset + entry.offset, entry.length)),
         close: () => closeSync(fd)
@@ -50,6 +50,67 @@ function parseDirectory(bytes) {
         e.offset = offset ? offset - 1 : entries[i - 1].offset + entries[i - 1].length;
     });
     return entries;
+}
+
+function encodeDirectory(entries) {
+    const out = [];
+    const varint = n => {
+        for (; n > 127; n = Math.floor(n / 128)) out.push(n % 128 | 128);
+        out.push(n);
+    };
+    varint(entries.length);
+    entries.forEach((e, i) => varint(e.tileId - (entries[i - 1]?.tileId ?? 0)));
+    for (const e of entries) varint(e.runLength);
+    for (const e of entries) varint(e.length);
+    entries.forEach((e, i) => {
+        const last = entries[i - 1];
+        varint(last && e.offset === last.offset + last.length ? 0 : e.offset + 1);
+    });
+    return gzipSync(Buffer.from(out), { level: 9 });
+}
+
+// The header and the root directory must fit in the first 16 KiB.
+function directories(entries) {
+    for (let size = 4096; ; size *= 2) {
+        const roots = [], leaves = [];
+        let offset = 0;
+        for (let i = 0; i < entries.length; i += size) {
+            const leaf = encodeDirectory(entries.slice(i, i + size));
+            roots.push({ tileId: entries[i].tileId, runLength: 0, length: leaf.length, offset });
+            leaves.push(leaf);
+            offset += leaf.length;
+        }
+        const root = encodeDirectory(roots);
+        if (root.length + 127 <= 16384) return { root, leaves: Buffer.concat(leaves) };
+    }
+}
+
+// Write chosen entries of an open archive to a new one. Tiles are copied as they
+// are, and the header keeps the zoom range, bounds and compression of the source.
+export function writeArchive(path, source, chosen) {
+    const { header, head, read } = source;
+    const offsets = new Map(), contents = [], entries = [];
+    let length = 0, addressed = 0;
+    for (const entry of chosen) {
+        let offset = offsets.get(entry.offset);
+        if (offset === undefined) {
+            offsets.set(entry.offset, offset = length);
+            contents.push(entry);
+            length += entry.length;
+        }
+        entries.push({ ...entry, offset });
+        addressed += entry.runLength;
+    }
+    const { root, leaves } = directories(entries);
+    const metadata = read(header.jsonMetadataOffset, header.jsonMetadataLength);
+    const start = Buffer.from(head), leafOffset = 127 + root.length + metadata.length, tileOffset = leafOffset + leaves.length;
+    [127, root.length, 127 + root.length, metadata.length, leafOffset, leaves.length, tileOffset, length,
+        addressed, entries.length, contents.length].forEach((n, i) => start.writeBigUInt64LE(BigInt(n), 8 + i * 8));
+    const fd = openSync(path, "w");
+    try {
+        for (const bytes of [start, root, metadata, leaves]) writeSync(fd, bytes);
+        for (const { offset, length } of contents) writeSync(fd, read(header.tileDataOffset + offset, length));
+    } finally { closeSync(fd); }
 }
 
 // Unpack every tile once and compare the totals with the header. Contents are

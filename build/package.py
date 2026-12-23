@@ -1,4 +1,4 @@
-"""Build the module, proxy examples and optionally the full map module."""
+"""Build the module, proxy examples and optionally the two map modules."""
 import argparse
 import json
 import shutil
@@ -39,9 +39,26 @@ def bundle(name, files, packed=(".pmtiles",)):
     return output
 
 
+def bundle_map(folder, builder):
+    if not (folder / "module.json").exists():
+        raise ValueError(f"Run {builder} first")
+    validate_map(folder / "golarion.pmtiles", 6, range(12, 27), 100_000_000)
+    info = json.loads((folder / "module.json").read_text(encoding="utf-8"))
+    files = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*") if p.is_file() and p.suffix != ".part"}
+    missing = {"LICENSE.txt", "NOTICE.md", "style.json", "search.json", "sprites/sprites.json", "sprites/sprites.png",
+               *(f"extra/{i}.json" for i in range(10))} - set(files)
+    if missing or not any(name.startswith("fonts/") for name in files):
+        raise ValueError(f"Incomplete map folder: {sorted(missing) or 'fonts'}")
+    # Neighboring tiles are alike, so the ZIP shrinks the archive once more.
+    # Both files are uploaded under the names that the manifest links to.
+    bundle(info["download"].rpartition("/")[2], files, packed=())
+    shutil.copyfile(folder / "module.json", dist / info["manifest"].rpartition("/")[2])
+    return info["version"]
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--map", action="store_true", help="Also package the full map module")
+    parser.add_argument("--map", action="store_true", help="Also package the standard and the full map module")
     parser.add_argument("--require-renderer", action="store_true", help="Require vendored MapLibre 6")
     args = parser.parse_args()
     dist.mkdir(exist_ok=True)
@@ -71,20 +88,10 @@ def main():
     bundle(f"atlas-overlay-server-{version}.zip", {name: root / "server" / name for name in
            ["README.md", "atlas-nginx.conf", "atlas-caddy.conf", "check-map.mjs"]})
     if args.map:
-        folder = dist / "map"
-        if not (folder / "module.json").exists():
-            raise ValueError("Download the full map with build/full-map.mjs first")
-        validate_map(folder / "golarion.pmtiles", 6, range(12, 27), 100_000_000)
-        info = json.loads((folder / "module.json").read_text(encoding="utf-8"))
-        files = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*") if p.is_file() and p.suffix != ".part"}
-        missing = {"LICENSE.txt", "NOTICE.md", "style.json", "search.json", "sprites/sprites.json", "sprites/sprites.png",
-                   *(f"extra/{i}.json" for i in range(10))} - set(files)
-        if missing or not any(name.startswith("fonts/") for name in files):
-            raise ValueError(f"Incomplete map folder: {sorted(missing) or 'fonts'}")
-        # Neighboring tiles are alike, so the ZIP shrinks the archive once more.
-        # Both files are uploaded under the names that the manifest links to.
-        bundle(info["download"].rpartition("/")[2], files, packed=())
-        shutil.copyfile(folder / "module.json", dist / info["manifest"].rpartition("/")[2])
+        versions = {bundle_map(dist / "map-standard", "build/standard-map.mjs"),
+                    bundle_map(dist / "map", "build/full-map.mjs")}
+        if len(versions) != 1:
+            raise ValueError("The two maps come from different builds, run build/standard-map.mjs again")
 
 
 if __name__ == "__main__":

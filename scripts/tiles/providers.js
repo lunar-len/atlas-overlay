@@ -7,9 +7,13 @@ export const WIKI = "https://map.pathfinderwiki.com/";
 export const DATA = "modules/atlas-overlay/lib/pathfinder-wiki-maps/data/";
 // 0.2.x bundled the full map here. A module update removes it.
 export const LEGACY = "pmtiles:///" + DATA + "golarion.pmtiles";
-// The full map is a data module of its own, so updates of the code stay small.
-// Foundry serves its file even in worlds where that module is not enabled.
-export const FULL = "pmtiles:///modules/atlas-overlay-map/golarion.pmtiles";
+// Map File says "auto" unless the GM names a file.
+export const AUTO = "auto";
+// The maps are data modules of their own, so updates of the code stay small.
+// Foundry serves their files even in worlds where they are not enabled.
+// The first installed one is used.
+export const MAPS = [["full", "atlas-overlay-map"], ["standard", "atlas-overlay-map-standard"]]
+    .map(([type, id]) => ({ type, id, local: `pmtiles:///modules/${id}/golarion.pmtiles` }));
 const attribution = '<a href="https://map.pathfinderwiki.com/">PathfinderWiki</a> · ' +
     '<a href="https://github.com/pf-wikis/mapping#acknowledgments">Credits</a> · ' +
     '<a href="https://paizo.com/licenses/communityuse">Paizo CUP</a>';
@@ -36,10 +40,17 @@ export function localUrl(setting) {
     return asset(path.replace(/^\/+/, ""));
 }
 
-export function candidates({ mode, local, proxy }) {
-    const result = [];
+// All maps to try, best first. `installed(id)` tells whether a module is there.
+export function candidates({ mode, local, proxy, installed = () => false }) {
+    const result = [], file = local?.trim();
     if (mode === "proxy" || mode === "direct") result.push({ type: mode, proxy });
-    if (local?.trim()) result.push({ type: "local", local });
+    if (file) {
+        const maps = MAPS.filter(map => installed(map.id));
+        // A file that the GM chose comes before the map modules, also when it
+        // is the smaller one of them.
+        const chosen = file === AUTO ? [] : [maps.find(map => map.local === file) ?? { type: "local", local: file }];
+        result.push(...new Set([...chosen, ...maps]));
+    }
     result.push({ type: "overview", local: DATA + "overview.pmtiles" });
     return result;
 }

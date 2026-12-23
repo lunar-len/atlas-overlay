@@ -1,6 +1,6 @@
 import { MapMarkers } from "./markers-on-globe.js";
-import { MapSession, fallbackMessage, mapSettings, projection } from "./map.js";
-import { LEGACY, FULL } from "./tiles/providers.js";
+import { MapSession, fallbackMessage, isFallback, mapSettings, projection } from "./map.js";
+import { LEGACY, AUTO } from "./tiles/providers.js";
 import { addHooks } from "./hooks.js";
 
 import { MODULE_ID } from "./constants.js";
@@ -18,7 +18,7 @@ function registerSettings() {
         config: true,
         type: String,
         restricted: true,
-        default: oldPath === LEGACY ? FULL : oldPath,
+        default: oldPath === LEGACY ? AUTO : oldPath,
         onChange: () => ui.notifications.info(game.i18n.localize("ATLAS.settings.mapTilesUrl.reload"))
     });
 
@@ -83,7 +83,7 @@ Hooks.on("renderSettingsConfig", (app, html) => {
         const FP = foundry.applications?.apps?.FilePicker?.implementation
             ?? foundry.applications?.apps?.FilePicker
             ?? globalThis.FilePicker;
-        const raw = (input.value || "").replace(/^pmtiles:\/+/, "");
+        const raw = input.value.trim() === AUTO ? "" : input.value.replace(/^pmtiles:\/+/, "");
         new FP({
             type: "any",
             current: /^https?:/.test(raw) ? "" : raw,
@@ -220,8 +220,7 @@ Hooks.on("canvasReady", (canvas) => {
             return;
         }
         const loading = state === "loading";
-        const fallback = !loading && type !== settings.mode &&
-            !(settings.mode === "local" && !settings.local.trim());
+        const fallback = !loading && isFallback(type, settings);
         status.hidden = !game.user.isGM && !loading && !fallback;
         status.classList.toggle("fallback", fallback);
         const label = game.i18n.localize("ATLAS.source." + type);

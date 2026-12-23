@@ -1,11 +1,12 @@
-// Checks the links that Foundry follows to install the module and its map.
-// node build/check-release.mjs v0.3.0             the version and the map module
+// Checks the links that Foundry follows to install the module and its maps.
+// node build/check-release.mjs v0.3.0             the version and both map modules
 // node build/check-release.mjs v0.3.0 --attached  also the files of this release
 // node build/check-release.mjs v0.3.0 --latest    also the links in module.json, once it is the latest release
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export async function checkRelease(manifest, tag, stage) {
+// `maps` are the manifests of the map modules, also those that only the README links to.
+export async function checkRelease(manifest, maps, tag, stage) {
     const { id, version } = manifest;
     if (tag.replace(/^v\.?/, "") !== version) throw Error(`Tag ${tag} does not match version ${version} in module.json`);
     const request = async (url, options) => {
@@ -23,7 +24,12 @@ export async function checkRelease(manifest, tag, stage) {
         return { id, version: found.version, download, size };
     };
     const result = [];
-    for (const module of manifest.relationships.recommends) result.push(await check(module.id, module.manifest));
+    for (const map of maps) {
+        const found = await check(map.id, map.manifest);
+        if (found.download !== map.download) throw Error(`${map.manifest} links to ${found.download}`);
+        result.push(found);
+    }
+    if (new Set(result.map(map => map.version)).size > 1) throw Error("The maps come from different Wiki builds");
     const link = url => stage === "--attached" ? url.replace("/latest/download/", `/download/${tag}/`) : url;
     if (stage) {
         result.push(await check(id, link(manifest.manifest), link(manifest.download)));
@@ -35,7 +41,8 @@ export async function checkRelease(manifest, tag, stage) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const [tag, stage] = process.argv.slice(2);
     if (!tag || ![undefined, "--attached", "--latest"].includes(stage)) throw Error("Usage: check-release.mjs <tag> [--attached | --latest]");
-    const manifest = JSON.parse(readFileSync(new URL("../module.json", import.meta.url), "utf8"));
-    for (const { id, version, download, size } of await checkRelease(manifest, tag, stage))
+    const read = file => JSON.parse(readFileSync(new URL("../" + file, import.meta.url), "utf8"));
+    const maps = ["standard", "full"].map(name => read(`map-module/${name}.json`));
+    for (const { id, version, download, size } of await checkRelease(read("module.json"), maps, tag, stage))
         console.log(`${id} ${version}: ${download}, ${size} bytes`);
 }

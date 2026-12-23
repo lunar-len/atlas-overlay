@@ -1,4 +1,5 @@
-// Copy the current PathfinderWiki map into dist/map for build/package.py --map.
+// Copy the current PathfinderWiki map into dist/map. build/standard-map.mjs makes
+// the standard map from it, build/package.py --map packs both.
 // Tiles are not converted: the archive is byte for byte the one the Wiki serves,
 // joined from its parts. An interrupted download continues where it stopped.
 import { copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, truncateSync,
@@ -64,7 +65,7 @@ const { header } = verifyArchive(part);
 renameSync(part, join(out, "golarion.pmtiles"));
 
 // The version is the date of the Wiki build, so a newer map is always an update.
-const manifest = JSON.parse(readFileSync(source("module.json"), "utf8"));
+const manifest = JSON.parse(readFileSync(source("full.json"), "utf8"));
 manifest.version = new Date(build * 1000).toISOString().slice(0, 10).split("-").map(Number).join(".");
 manifest.flags = { "atlas-overlay": { build } };
 save("module.json", JSON.stringify(manifest, null, 4) + "\n");

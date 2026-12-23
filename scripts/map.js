@@ -5,10 +5,18 @@ export const projection = ["interpolate", ["linear"], ["zoom"], 4, "vertical-per
 
 export function mapSettings() {
     const get = key => game.settings.get(MODULE_ID, key);
-    return { mode: get("mapSource"), local: get("mapLocalFile"), proxy: get("mapProxy") };
+    return { mode: get("mapSource"), local: get("mapLocalFile"), proxy: get("mapProxy"),
+        installed: id => game.modules.has(id) };
 }
 
-// Losing the full map after an update is a setup problem that only the GM can fix.
+// The overview is a fallback too when no map is installed. It is the wanted map
+// only if the GM cleared Map File.
+export function isFallback(type, settings) {
+    const [wanted] = candidates(settings);
+    return type !== wanted.type || (type === "overview" && !!settings.local?.trim());
+}
+
+// A missing map module is a setup problem that only the GM can fix.
 export function fallbackMessage(type, isGM) {
     return "ATLAS.notification." + (type === "overview" && isGM ? "overview" : "fallback");
 }

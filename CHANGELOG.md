@@ -10,15 +10,18 @@ All notable changes to Atlas Overlay are documented here.
   and local Golarion maps. Reads versioned split MLT archives on demand.
 - Added a browser cache, source status and fallback to a local map
   and a bundled zoom 0–5 overview. Saved scene data remains in place.
-- The full Golarion map is the default and needs no setup. It moved into a
-  separate data module, **Atlas Overlay: Golarion Map**, which Foundry offers
-  during installation and updates. Updates of Atlas itself no longer repeat it.
-- The map in that module is a complete copy of the current PathfinderWiki map
-  from December 2026 instead of May 2026. It has 2,754 places instead of 2,004,
-  district borders and zoom levels up to 16 instead of 12.
-- The map is larger: 211 MB to download and 715 MB on disk. Version 0.2.2 with
-  its map took 169 MB and 251 MB. The new zoom levels 13–16, the close-up views
-  of cities, take about 600 MB of that. Levels 0–12 became smaller.
+- The Golarion map needs no setup. It moved into a separate data module, **Atlas
+  Overlay: Golarion Map**, which Foundry offers during installation and updates.
+  Updates of Atlas itself no longer repeat it.
+- The map is the PathfinderWiki map from December 2026 instead of May 2026. It has
+  2,754 places instead of 2,004 and district borders. It reaches zoom level 14
+  everywhere and 16 in cities instead of 12, and still takes less space: 101 MB to
+  download and 220 MB on disk instead of 169 MB and 251 MB.
+- Added an optional second module, **Atlas Overlay: Golarion Map (Full)**, with
+  zoom levels 0–16 everywhere: 211 MB to download and 715 MB on disk. It is not
+  offered by Foundry, the README has its manifest URL.
+- Atlas uses the best installed map: the full one, otherwise the standard one,
+  otherwise the included overview. A file chosen in **Map File** comes first.
 - The PathfinderWiki proxy is optional and meant for advanced users. Added Nginx
   and Caddy examples and a connectivity check in the server package. The examples
   also let a Foundry on the GM's own computer read the map through the server.
@@ -41,8 +44,8 @@ All notable changes to Atlas Overlay are documented here.
 - Labels without a rotation angle no longer log "Expected value to be of type
   number, but found null instead".
 - Worlds updated from 0.2.x no longer point at the map file that the update
-  removed. They use the new map module, and the GM is told how to install it if
-  it is missing.
+  removed. They use the new map modules, and the GM is told how to install one if
+  both are missing.
 - Alt-click opens PathfinderWiki from the Foundry desktop app again. The article
   opens in the system browser. If a browser blocks the new tab, Atlas shows a
   window with an ordinary link instead of an error.

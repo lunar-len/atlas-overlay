@@ -1,8 +1,8 @@
 {
     "id": "atlas-overlay-map",
-    "title": "Atlas Overlay: Golarion Map",
+    "title": "Atlas Overlay: Golarion Map (Full)",
     "type": "module",
-    "description": "The full Golarion map for Atlas Overlay (zoom levels 0-16), an unchanged copy of the interactive map by the PathfinderWiki mapping project. It holds data only and works without an Internet connection. The version is the date of the copy.",
+    "description": "An optional larger map for Atlas Overlay with full detail everywhere (zoom levels 0-16), an unchanged copy of the interactive map by the PathfinderWiki mapping project. Atlas Overlay uses it instead of the standard Golarion Map as soon as it is installed. It holds data only, takes about 715 MB on disk and works without an Internet connection. The version is the date of the copy.",
     "version": "0.0.0",
     "compatibility": {
         "minimum": "14",

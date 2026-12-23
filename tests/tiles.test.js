@@ -2,22 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { deflateRawSync, gzipSync } from "node:zlib";
-import { PMTiles } from "../lib/pmtiles/pmtiles-bundle.js";
+import { PMTiles, zxyToTileId } from "../lib/pmtiles/pmtiles-bundle.js";
 import { checkRelease } from "../build/check-release.mjs";
-import { verifyArchive } from "../build/pmtiles.mjs";
-import { SplitArchive, readRange } from "../scripts/tiles/archive.js";
+import { openArchive, verifyArchive, writeArchive } from "../build/pmtiles.mjs";
+import { SplitArchive, inflateTile, readRange } from "../scripts/tiles/archive.js";
 
 globalThis.window = { devicePixelRatio: 1 };
 globalThis.document = Object.assign(new EventTarget(), { hidden: false });
 globalThis.location = { origin: "https://game.example" };
-const { candidates, localUrl, prepareMap, resolveBase, wikiStyle, lookupFactory, DATA, LEGACY, FULL } = await import("../scripts/tiles/providers.js");
-const { MapSession, fallbackMessage } = await import("../scripts/map.js");
+const { candidates, localUrl, prepareMap, resolveBase, wikiStyle, lookupFactory, DATA, LEGACY, AUTO, MAPS } = await import("../scripts/tiles/providers.js");
+const { MapSession, fallbackMessage, isFallback } = await import("../scripts/map.js");
 const overview = readFileSync(new URL("../lib/pathfinder-wiki-maps/data/overview.pmtiles", import.meta.url));
 const slice = (bytes, offset, length) => Uint8Array.from(bytes.subarray(offset, offset + length)).buffer;
 
@@ -46,6 +46,7 @@ async function withMapServer(fail, run, userAgent = "Mozilla/5.0 (Windows NT 10.
     }
 }
 const overviewCandidate = () => candidates({ mode: "local", local: "" })[0];
+const [FULL, STANDARD] = MAPS.map(map => map.local);
 
 test("source order is explicit and local mode never contacts an online provider", () => {
     const types = (mode,local) => candidates({mode,local}).map(c => c.type);
@@ -58,6 +59,37 @@ test("source order is explicit and local mode never contacts an online provider"
     assert.equal(resolveBase("/maps"), "https://game.example/maps/");
     assert.throws(() => resolveBase("http://other.example"));
     assert.throws(() => resolveBase("https://a:b@example.com/"));
+});
+
+test("the full map is used when it is installed, then the standard one, then the overview", () => {
+    const [full, standard] = MAPS.map(map => map.id);
+    const types = (local, ids, mode = "local") =>
+        candidates({ mode, local, installed: id => ids.includes(id) }).map(c => c.type).join();
+    assert.equal(types(AUTO, [full, standard]), "full,standard,overview");
+    assert.equal(types(AUTO, [full]), "full,overview");
+    assert.equal(types(AUTO, [standard]), "standard,overview");
+    assert.equal(types(" auto ", []), "overview");
+    assert.equal(types(AUTO, [standard], "proxy"), "proxy,standard,overview");
+    // A file that the GM chose comes first, also when it is one of the two maps.
+    assert.equal(types("maps/own.pmtiles", [full, standard]), "local,full,standard,overview");
+    assert.equal(types(STANDARD, [full, standard]), "standard,full,overview");
+    assert.equal(types(FULL, [full, standard]), "full,standard,overview");
+    // The full map was removed, but the setting still names it.
+    assert.equal(types(FULL, [standard]), "local,standard,overview");
+    assert.equal(types("", [full, standard]), "overview", "an empty field asks for the overview");
+});
+
+test("only an unexpected map counts as a fallback", () => {
+    const [full, standard] = MAPS.map(map => map.id);
+    const fallback = (type, local, ids, mode = "local") => isFallback(type, { mode, local, installed: id => ids.includes(id) });
+    assert.equal(fallback("full", AUTO, [full, standard]), false);
+    assert.equal(fallback("standard", AUTO, [standard]), false);
+    assert.equal(fallback("standard", AUTO, [full, standard]), true, "the full map is damaged");
+    assert.equal(fallback("overview", AUTO, []), true, "no map is installed");
+    assert.equal(fallback("overview", "", [full]), false, "the GM asked for the overview");
+    assert.equal(fallback("standard", STANDARD, [full, standard]), false);
+    assert.equal(fallback("standard", AUTO, [standard], "proxy"), true);
+    assert.equal(fallback("proxy", AUTO, [standard], "proxy"), false);
 });
 
 test("overview PMTiles decodes at both ends of the zoom range", async () => {
@@ -451,22 +483,30 @@ test("changing scenes during preparation cancels the request without fallback", 
 
 const manifest = path => JSON.parse(readFileSync(new URL("../" + path, import.meta.url)));
 
-test("Foundry offers the full map module, and the default path leads into it", () => {
-    const main = manifest("module.json"), map = manifest("map-module/module.json");
+test("Foundry offers the standard map module, and the full one stays optional", () => {
+    const main = manifest("module.json"), map = manifest("map-module/standard.json"), full = manifest("map-module/full.json");
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     const offered = main.relationships.recommends.find(m => m.id === map.id);
     // Foundry 13 keeps 0.2.2. It never installs a module with a higher minimum.
-    for (const { compatibility } of [main, map]) assert.equal(compatibility.minimum, "14");
+    for (const { compatibility } of [main, map, full]) assert.equal(compatibility.minimum, "14");
     assert.equal(offered.manifest, map.manifest);
     assert.ok(offered.reason);
     // As a requirement it would block module settings in worlds that do not enable it.
     assert.ok(!main.relationships.requires.some(m => m.id === map.id));
-    assert.equal(FULL, `pmtiles:///modules/${map.id}/golarion.pmtiles`);
-    // The map has its own release. "latest" always points at the code.
-    for (const url of [map.manifest, map.download]) assert.match(url, /\/releases\/download\/map\//);
+    // Nothing in Foundry leads to the full map, so the README has its link.
+    assert.ok(!JSON.stringify(main.relationships).includes(full.manifest));
+    assert.ok(readme.includes(full.manifest));
+    assert.deepEqual(MAPS.map(({ type, id }) => [type, id]), [["full", full.id], ["standard", map.id]]);
+    // The maps have their own release. "latest" always points at the code.
+    const links = [map.manifest, map.download, full.manifest, full.download];
+    for (const url of links) assert.match(url, /\/releases\/download\/map\//);
+    assert.equal(new Set(links).size, 4);
     assert.ok(main.manifest.includes("/releases/latest/"));
     const lang = manifest("languages/en.json");
     assert.ok(lang["ATLAS.notification.overview"].includes(map.title));
     assert.ok(lang["ATLAS.settings.mapTilesUrl.hint"].includes(map.title));
+    assert.ok(lang["ATLAS.settings.mapTilesUrl.hint"].includes(`"${AUTO}"`));
+    for (const { type } of MAPS) assert.ok(lang["ATLAS.source." + type]);
 });
 
 test("the full map builder copies one Wiki build unchanged and resumes a broken download", async () => {
@@ -494,7 +534,7 @@ test("the full map builder copies one Wiki build unchanged and resumes a broken 
         // Names on the map and names typed by the GM: Latin, Cyrillic, dashes, one Chinese character.
         for (const range of ["0-255", "256-511", "1024-1279", "8192-8447", "23552-23807"])
             assert.ok(existsSync(join(out, "fonts/NotoSans-Medium", range + ".pbf")), range);
-        const made = JSON.parse(read("module.json")), source = manifest("map-module/module.json");
+        const made = JSON.parse(read("module.json")), source = manifest("map-module/full.json");
         assert.deepEqual({ ...made, version: source.version, flags: undefined }, { ...source, flags: undefined });
         assert.equal(made.version, "2026.12.22");
         assert.equal(made.flags["atlas-overlay"].build, id);
@@ -515,6 +555,60 @@ test("the full map builder copies one Wiki build unchanged and resumes a broken 
         server.close();
         rmSync(dir, { recursive: true, force: true });
     }
+});
+
+test("the standard map drops the two deepest levels outside cities and keeps the rest", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "atlas-map-")), full = join(dir, "full"), out = join(dir, "standard");
+    const { archive, files, tiles, id } = wikiBuild(), signal = new AbortController().signal;
+    const save = (file, content) => {
+        mkdirSync(dirname(join(full, file)), { recursive: true });
+        writeFileSync(join(full, file), content);
+    };
+    const at = (lng, lat, z) => [z, Math.floor((lng + 180) / 360 * 2 ** z),
+        Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * 2 ** z)];
+    const box = (lng, lat, size) => ({ timed: [{ bbox: [lng, lat, lng + size, lat + size] }] });
+    const search = [{ category: "districts", entries: [box(-0.2, 30.8, 0.01), box(-28, 43.9, 0.01)] },
+        { category: "locations", entries: [box(60, 10, 0)] }, { category: "regions", entries: [box(60, 10, 20)] }];
+    try {
+        for (const file of Object.keys(files).filter(f => !f.startsWith("golarion"))) save(file, files[file]);
+        for (const file of ["LICENSE.txt", "NOTICE.md"]) save(file, readFileSync(new URL("../map-module/" + file, import.meta.url)));
+        save("search.json", JSON.stringify(search));
+        save("module.json", JSON.stringify({ ...manifest("map-module/full.json"), version: "2026.12.22", flags: { "atlas-overlay": { build: id } } }));
+        // Tiles of the small build, moved to other places of a map with levels 0-16.
+        save("small.pmtiles", archive);
+        const small = openArchive(join(full, "small.pmtiles")), [a, b, c] = small.entries();
+        const level15 = zxyToTileId(15, 0, 0), city = at(-0.195, 30.805, 16), village = at(60, 10, 16), town = at(-27.995, 43.905, 15);
+        const deep = [{ ...a, tileId: 0 }, { ...b, tileId: zxyToTileId(...at(60, 10, 14)) },
+            // One entry for equal tiles on both sides of the border between the levels.
+            { ...c, tileId: level15 - 2, runLength: 4 },
+            { ...a, tileId: zxyToTileId(...town) }, { ...b, tileId: zxyToTileId(...at(60, 10, 15)) },
+            { ...c, tileId: zxyToTileId(...city) - 1, runLength: 3 }, { ...b, tileId: zxyToTileId(...village) }]
+            .sort((x, y) => x.tileId - y.tileId);
+        small.head[101] = 16;
+        writeArchive(join(full, "golarion.pmtiles"), small, deep);
+        small.close();
+        rmSync(join(full, "small.pmtiles"));
+
+        await promisify(execFile)(process.execPath, [fileURLToPath(new URL("../build/standard-map.mjs", import.meta.url)), full, out]);
+        const bytes = readFileSync(join(out, "golarion.pmtiles"));
+        const map = new PMTiles({ getKey: () => "standard", getBytes: async (o, n) => ({ data: slice(bytes, o, Math.min(n, bytes.length - o)) }) },
+            undefined, inflateTile);
+        const tile = async place => { const found = await map.getZxy(...place, signal); return found && Buffer.from(found.data).toString(); };
+        const [root, north, south] = tiles.map(String);
+        assert.equal((await map.getHeader()).maxZoom, 16);
+        assert.equal(await tile([0, 0, 0]), root);
+        assert.equal(await tile(at(60, 10, 14)), north, "level 14 is complete");
+        assert.equal(await tile(town), root);
+        assert.equal(await tile(city), south);
+        for (const place of [at(60, 10, 15), village, [15, 0, 0]]) assert.equal(await tile(place), undefined, "level " + place[0]);
+
+        for (const file of ["style.json", "search.json", "NOTICE.md", "LICENSE.txt", "sprites/sprites.png", "extra/7.json"])
+            assert.deepEqual(readFileSync(join(out, file)), readFileSync(join(full, file)), file);
+        const made = JSON.parse(readFileSync(join(out, "module.json"))), source = manifest("map-module/standard.json");
+        assert.deepEqual(made, { ...source, version: "2026.12.22", flags: { "atlas-overlay": { build: id } } });
+        // The license of the map asks for a note of the changes.
+        assert.match(String(readFileSync(join(out, "NOTICE.md"))).replace(/\s+/g, " "), new RegExp(`Changes in the standard map \\(\`${source.id}\`\\) only:`));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("a damaged or incomplete map archive is refused", () => {
@@ -554,30 +648,36 @@ test("the proxy examples start without DNS and serve a Foundry on another addres
 
 test("the release check follows the links that Foundry uses", async () => {
     const read = file => JSON.parse(readFileSync(new URL("../" + file, import.meta.url), "utf8"));
-    const main = read("module.json"), map = { ...read("map-module/module.json"), version: "2026.12.22" };
-    const [link] = main.relationships.recommends, tag = "v" + main.version;
-    assert.equal(link.id, map.id);
-    assert.equal(link.manifest, map.manifest);
+    const main = read("module.json"), tag = "v" + main.version;
+    const [map, full] = ["standard", "full"].map(name => ({ ...read(`map-module/${name}.json`), version: "2026.12.22" }));
+    const check = (tag, stage) => checkRelease(main, [map, full], tag, stage);
     const attached = name => `https://github.com/lunar-len/atlas-overlay/releases/download/${tag}/${name}`;
     const saved = globalThis.fetch, files = new Map();
     globalThis.fetch = async (url, options) => !files.has(url) ? new Response(null, { status: 404 })
         : options?.method === "HEAD" ? new Response(null, { headers: { "content-length": files.get(url) } })
             : Response.json(files.get(url));
     try {
-        await assert.rejects(checkRelease(main, "v0.2.2"), /does not match/);
-        await assert.rejects(checkRelease(main, tag), /404 for .*atlas-overlay-map\.json/);
+        await assert.rejects(check("v0.2.2"), /does not match/);
+        await assert.rejects(check(tag), /404 for .*atlas-overlay-map-standard\.json/);
         files.set(map.manifest, map);
-        await assert.rejects(checkRelease(main, tag), /404 for .*atlas-overlay-map\.zip/);
-        files.set(map.download, 211);
-        assert.deepEqual((await checkRelease(main, tag)).map(m => m.id), [map.id]);
-        assert.equal((await checkRelease(main, "v." + main.version)).length, 1);
+        await assert.rejects(check(tag), /404 for .*atlas-overlay-map-standard\.zip/);
+        files.set(map.download, 101);
+        // Only the README links to the full map, but a dead link there is as bad.
+        await assert.rejects(check(tag), /404 for .*atlas-overlay-map\.json/);
+        files.set(full.manifest, { ...full, version: "2027.1.1" }).set(full.download, 211);
+        await assert.rejects(check(tag), /different Wiki builds/);
+        files.set(full.manifest, { ...full, download: map.download });
+        await assert.rejects(check(tag), /links to .*standard\.zip/);
+        files.set(full.manifest, full);
+        assert.deepEqual((await check(tag)).map(m => m.id), [map.id, full.id]);
+        assert.equal((await check("v." + main.version)).length, 2);
 
         files.set(main.manifest, { ...main, version: "0.2.2" }).set(main.download, 169);
-        await assert.rejects(checkRelease(main, tag, "--latest"), /0\.2\.2 instead of/);
-        await assert.rejects(checkRelease(main, tag, "--attached"), /404/);
+        await assert.rejects(check(tag, "--latest"), /0\.2\.2 instead of/);
+        await assert.rejects(check(tag, "--attached"), /404/);
         files.set(attached("module.json"), main).set(attached("module.zip"), 10);
-        assert.deepEqual((await checkRelease(main, tag, "--attached")).map(m => m.size), [211, 10]);
+        assert.deepEqual((await check(tag, "--attached")).map(m => m.size), [101, 211, 10]);
         files.set(main.manifest, main).set(main.download, 0);
-        await assert.rejects(checkRelease(main, tag, "--latest"), /Empty file/);
+        await assert.rejects(check(tag, "--latest"), /Empty file/);
     } finally { globalThis.fetch = saved; }
 });

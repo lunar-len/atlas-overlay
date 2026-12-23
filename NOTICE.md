@@ -22,7 +22,7 @@ required by BSD-3-Clause for binary redistribution.
 
 ## MapLibre GL JS 6.19.0
 
-Online maps and the Golarion Map module use the ES module and worker from the
+Online maps and the Golarion Map modules use the ES module and worker from the
 same upstream project.
 Release packages include its license in `lib/maplibre-6/LICENSE.txt`.
 Preview builds without these modules can load the pinned distribution
@@ -63,9 +63,10 @@ from [npm](https://www.npmjs.com/package/maplibre-gl/v/6.19.0).
   project. Bundled assets reside under `lib/pathfinder-wiki-maps/`.
   The included overview contains the original MVT tile payloads at zoom
   0 through 5 from the project's local Golarion snapshot.
-- The separate Golarion Map module contains an unchanged copy of a current build
-  of the live map under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
-  Its own `NOTICE.md` and `LICENSE.txt` have the details.
+- The separate Golarion Map modules contain copies of a current build of the live
+  map under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+  The full map is unchanged. The standard map leaves out the two deepest zoom
+  levels outside cities. Their own `NOTICE.md` and `LICENSE.txt` have the details.
 - The cartographic data is community-contributed under the terms described in
   the upstream repository.
 

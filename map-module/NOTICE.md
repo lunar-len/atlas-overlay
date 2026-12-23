@@ -11,6 +11,10 @@ by the PathfinderWiki mapping project and its contributors.
   icons, the article links and the list of names (`search.json`) are the files of
   the Wiki build named in `module.json`. The fonts include only the characters
   that Atlas Overlay needs.
+- Changes in the standard map (`atlas-overlay-map-standard`) only: the tiles of
+  zoom levels 15 and 16 are left out, except around city districts, landmarks and
+  other small named areas. The remaining tiles are unchanged. The full map
+  (`atlas-overlay-map`) keeps all tiles.
 
 The mapping project builds on GIS data first compiled by
 [John Mechalas](https://www.dungeonetics.com/golarion-geography/index.html) and
