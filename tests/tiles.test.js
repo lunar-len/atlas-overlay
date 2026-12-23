@@ -529,3 +529,21 @@ test("a damaged or incomplete map archive is refused", () => {
         assert.throws(check(bytes => { bytes[99] = 1; }), /MLT/);
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("the proxy examples start without DNS and serve a Foundry on another address", () => {
+    const read = file => readFileSync(new URL("../server/" + file, import.meta.url), "utf8").replace(/^\s*#.*$/gm, "");
+    const nginx = read("atlas-nginx.conf"), caddy = read("atlas-caddy.conf");
+    // Nginx resolves a plain name once at startup and refuses to start without an answer.
+    assert.match(nginx, /^\s*resolver \S+/m);
+    assert.match(nginx, /set \$atlas_host map\.pathfinderwiki\.com;/);
+    assert.deepEqual(nginx.match(/proxy_pass \S+/g), ["proxy_pass https://$atlas_host;"]);
+    for (const text of [nginx, caddy]) {
+        assert.match(text, /Access-Control-Allow-Origin "http:\/\/localhost:30000"/);
+        assert.match(text, /Access-Control-Allow-Headers "Range"/);
+        assert.match(text, /Access-Control-Expose-Headers "Content-Range"/);
+        assert.match(text, /OPTIONS\W.*204/s);
+    }
+    // Two values of this header would make the browser refuse the answer.
+    assert.match(nginx, /proxy_hide_header Access-Control-Allow-Origin;/);
+    assert.match(caddy, /header_down -Access-Control-Allow-Origin/);
+});
