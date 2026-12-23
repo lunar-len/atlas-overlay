@@ -4,9 +4,9 @@
 # without marking it as latest and mark it when this workflow is green, so that
 # Foundry never sees a release without files. AGENTS.md has the full order.
 #
-# The two map modules are too large for git. They are built with
-# build/full-map.mjs and build/standard-map.mjs and uploaded by hand to a release
-# of their own with the tag "map".
+# The map modules are too large for git. They are built with build/full-map.mjs
+# and build/smaller-map.mjs and uploaded by hand to a release of their own with
+# the tag "map".
 name: Release
 
 on:

@@ -441,7 +441,7 @@ export class CustomMarker extends Marker {
             <div class="globe-dialog-form">
                 <div class="form-group">
                     <label>${game.i18n.localize("ATLAS.dialog.newMarker.label")}</label>
-                    <input name="label" type="text" value="${escapeHtml(label)}" placeholder="Marker name" autofocus />
+                    <input name="label" type="text" value="${escapeHtml(label)}" placeholder="${game.i18n.localize("ATLAS.dialog.newMarker.labelPlaceholder")}" autofocus />
                 </div>
                 <div class="form-group checkbox-row">
                     <input name="showLabel" type="checkbox" ${showLabel ? "checked" : ""} />
@@ -458,7 +458,7 @@ export class CustomMarker extends Marker {
                 <div class="form-group">
                     <label>${game.i18n.localize("ATLAS.dialog.newMarker.icon")}</label>
                     <div class="globe-filepicker">
-                        <input name="icon" type="text" value="${escapeHtml(icon)}" placeholder="Default circle (leave empty)" />
+                        <input name="icon" type="text" value="${escapeHtml(icon)}" placeholder="${game.i18n.localize("ATLAS.dialog.newMarker.iconPlaceholder")}" />
                         <button type="button" data-atlas-action="browse-icon" title="${browseTitle}">
                             <i class="fa-solid fa-file-image"></i>
                         </button>
@@ -483,7 +483,7 @@ export class CustomMarker extends Marker {
                 ${scaleFieldHtml({ labelText: game.i18n.localize("ATLAS.dialog.newMarker.labelScale"), name: "labelScale", value: labelScale })}
                 <div class="form-group">
                     <label>${game.i18n.localize("ATLAS.dialog.newMarker.journal")}</label>
-                    <input name="journalId" type="text" value="${escapeHtml(journalId)}" placeholder="Journal Entry ID" />
+                    <input name="journalId" type="text" value="${escapeHtml(journalId)}" placeholder="${game.i18n.localize("ATLAS.dialog.newMarker.journalPlaceholder")}" />
                 </div>
             </div>
         `;

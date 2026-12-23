@@ -3,7 +3,7 @@
     "title": "Atlas Overlay",
     "type": "module",
     "description": "An interactive 3D globe / 2D map overlay for Foundry VTT scenes. Place persistent markers and draw measured paths on top of a vector map, with ping-to-attention, custom marker images, and per-scene enablement. Comes with a Golarion map as a separate data module. Advanced users can stream PathfinderWiki through a proxy or use their own PMTiles map.",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "compatibility": {
         "minimum": "14",
         "verified": "14",
@@ -25,7 +25,7 @@
                 "id": "atlas-overlay-map-standard",
                 "type": "module",
                 "manifest": "https://github.com/lunar-len/atlas-overlay/releases/download/map/atlas-overlay-map-standard.json",
-                "reason": "The Golarion map (about 100 MB to download, 220 MB on disk). Without it Atlas shows a rough overview. Not needed if you install the full map."
+                "reason": "The Golarion map (about 100 MB to download, 220 MB on disk). Without a map Atlas shows a rough overview. One map is enough: untick this one if you use the light map (63 MB, 93 MB on disk) or the full one (211 MB, 715 MB on disk). The settings of Atlas and the README have their links."
             }
         ]
     },
@@ -39,11 +39,12 @@
         "lib/maplibre-gl/maplibre-gl.css"
     ],
     "languages": [
-        { "lang": "en", "name": "English", "path": "languages/en.json" }
+        { "lang": "en", "name": "English", "path": "languages/en.json" },
+        { "lang": "ru", "name": "Русский", "path": "languages/ru.json" }
     ],
     "url": "https://github.com/lunar-len/atlas-overlay",
     "manifest": "https://github.com/lunar-len/atlas-overlay/releases/latest/download/module.json",
-    "download": "https://github.com/lunar-len/atlas-overlay/releases/latest/download/module.zip",
+    "download": "https://github.com/lunar-len/atlas-overlay/releases/download/v0.3.1/module.zip",
     "readme": "https://github.com/lunar-len/atlas-overlay/blob/main/README.md",
     "license": "https://github.com/lunar-len/atlas-overlay/blob/main/LICENSE",
     "bugs": "https://github.com/lunar-len/atlas-overlay/issues"

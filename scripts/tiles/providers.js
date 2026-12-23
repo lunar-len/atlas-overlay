@@ -12,13 +12,14 @@ export const AUTO = "auto";
 // The maps are data modules of their own, so updates of the code stay small.
 // Foundry serves their files even in worlds where they are not enabled.
 // The first installed one is used.
-export const MAPS = [["full", "atlas-overlay-map"], ["standard", "atlas-overlay-map-standard"]]
-    .map(([type, id]) => ({ type, id, local: `pmtiles:///modules/${id}/golarion.pmtiles` }));
-const attribution = '<a href="https://map.pathfinderwiki.com/">PathfinderWiki</a> · ' +
+export const MAPS = [["full", "atlas-overlay-map"], ["standard", "atlas-overlay-map-standard"], ["light", "atlas-overlay-map-light"]]
+    .map(([type, id]) => ({ type, id, local: `pmtiles:///modules/${id}/golarion.pmtiles`,
+        manifest: `https://github.com/lunar-len/atlas-overlay/releases/download/map/${id}.json` }));
+// The license of the map asks for this. Everybody finds it in the settings window.
+export const credits = '<a href="https://map.pathfinderwiki.com/">PathfinderWiki</a> · ' +
     '<a href="https://github.com/pf-wikis/mapping#acknowledgments">Credits</a> · ' +
-    '<a href="https://paizo.com/licenses/communityuse">Paizo CUP</a>';
-// The map shows the short version in its corner, the settings show this one.
-export const credits = attribution + ' · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>';
+    '<a href="https://paizo.com/licenses/communityuse">Paizo CUP</a> · ' +
+    '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>';
 
 export function resolveBase(value, origin = location.origin) {
     if (!value?.trim()) throw Error("Missing proxy address");
@@ -45,16 +46,20 @@ export function localUrl(setting) {
 // The same file with and without "pmtiles:///" or a leading slash.
 export const plainPath = path => path.trim().replace(/^(pmtiles:)?\/+/, "");
 
+// The map module that a path belongs to, installed or not.
+export const moduleOf = path => MAPS.find(map => plainPath(map.local) === plainPath(path));
+
 // All maps to try, best first. `installed(id)` tells whether a module is there.
 export function candidates({ mode, local, proxy, installed = () => false }) {
     const result = [], file = local?.trim();
     if (mode === "proxy" || mode === "direct") result.push({ type: mode, proxy });
     if (file) {
-        const maps = MAPS.filter(map => installed(map.id));
-        // A file that the GM chose comes before the map modules, also when it
-        // is the smaller one of them.
-        const chosen = file === AUTO ? [] : [maps.find(map => plainPath(map.local) === plainPath(file)) ?? { type: "local", local: file }];
-        result.push(...new Set([...chosen, ...maps]));
+        const maps = MAPS.filter(map => installed(map.id)), chosen = moduleOf(file);
+        // A map that the GM chose comes before the others, also when it is a
+        // smaller one. If its module is gone, the installed ones come first.
+        if (file === AUTO) result.push(...maps);
+        else if (chosen && !maps.includes(chosen)) result.push(...maps, chosen);
+        else result.push(...new Set([chosen ?? { type: "local", local: file }, ...maps]));
     }
     result.push({ type: "overview", local: DATA + "overview.pmtiles" });
     return result;
@@ -70,7 +75,7 @@ export function wikiStyle(style, base, archive = base + "golarion.pmtiles") {
     // and fonts when the configured URL points at a reverse proxy.
     return {
         version: 8, state: style.state, layers: style.layers, sky: style.sky,
-        sources: { golarion: { type: "vector", encoding: "mlt", sparse: true, attribution,
+        sources: { golarion: { type: "vector", encoding: "mlt", sparse: true,
             url: "pmtiles://" + archive } },
         sprite: base + "sprites/sprites",
         glyphs: base + "fonts/{fontstack}/{range}.pbf",
@@ -151,7 +156,7 @@ async function offline(candidate, signal, renderer) {
     if (h.specVersion !== 3 || h.tileType !== pm.TileType.Mvt) throw Error("Expected a single PMTiles v3 archive with MVT or MLT tiles");
     const style = {
         version: 8, layers: bundledLayers(), sky: { "atmosphere-blend": 0.5 },
-        sources: { golarion: { type: "vector", attribution, url: "pmtiles://" + url } },
+        sources: { golarion: { type: "vector", url: "pmtiles://" + url } },
         sprite: asset(DATA + "sprites"), glyphs: asset(DATA + "fonts") + "/{fontstack}/{range}.pbf",
         transition: { duration: 300, delay: 0 }
     };

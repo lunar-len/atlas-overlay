@@ -1,4 +1,4 @@
-"""Build the module, proxy examples and optionally the two map modules."""
+"""Build the module, proxy examples and optionally the map modules."""
 import argparse
 import json
 import shutil
@@ -11,6 +11,9 @@ dist = root / "dist"
 data = "lib/pathfinder-wiki-maps/data/"
 manifest = json.loads((root / "module.json").read_text(encoding="utf-8"))
 version = manifest["version"]
+# Folder in dist and how to make it.
+maps = {"standard": ("map-standard", "build/smaller-map.mjs standard"),
+        "light": ("map-light", "build/smaller-map.mjs light"), "full": ("map", "build/full-map.mjs")}
 
 
 def validate_map(path, tile_type, zooms, minimum):
@@ -42,7 +45,7 @@ def bundle(name, files, packed=(".pmtiles",)):
 def bundle_map(folder, builder):
     if not (folder / "module.json").exists():
         raise ValueError(f"Run {builder} first")
-    validate_map(folder / "golarion.pmtiles", 6, range(12, 27), 100_000_000)
+    validate_map(folder / "golarion.pmtiles", 6, range(12, 27), 80_000_000)
     info = json.loads((folder / "module.json").read_text(encoding="utf-8"))
     files = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*") if p.is_file() and p.suffix != ".part"}
     missing = {"LICENSE.txt", "NOTICE.md", "style.json", "search.json", "sprites/sprites.json", "sprites/sprites.png",
@@ -58,7 +61,7 @@ def bundle_map(folder, builder):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--map", action="store_true", help="Also package the standard and the full map module")
+    parser.add_argument("--map", nargs="*", choices=maps, help="Also package these map modules, or all three without a name")
     parser.add_argument("--require-renderer", action="store_true", help="Require vendored MapLibre 6")
     args = parser.parse_args()
     dist.mkdir(exist_ok=True)
@@ -87,11 +90,10 @@ def main():
         raise ValueError("Module exceeds size budget")
     bundle(f"atlas-overlay-server-{version}.zip", {name: root / "server" / name for name in
            ["README.md", "atlas-nginx.conf", "atlas-caddy.conf", "check-map.mjs"]})
-    if args.map:
-        versions = {bundle_map(dist / "map-standard", "build/standard-map.mjs"),
-                    bundle_map(dist / "map", "build/full-map.mjs")}
+    if args.map is not None:
+        versions = {bundle_map(dist / maps[name][0], maps[name][1]) for name in args.map or maps}
         if len(versions) != 1:
-            raise ValueError("The two maps come from different builds, run build/standard-map.mjs again")
+            raise ValueError("The maps come from different builds, run build/smaller-map.mjs again")
 
 
 if __name__ == "__main__":

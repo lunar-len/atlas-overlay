@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { SceneDialogs } from "../scripts/dialogs.js";
 import { MapMarkers } from "../scripts/markers-on-globe.js";
+import { PlanetLabel } from "../scripts/planet-label.js";
 import { Wiki, Custom, Path, Note, Token } from "../scripts/markers/index.js";
 import { articleUrl, canOpenWiki } from "../scripts/markers/wiki.js";
 import * as markerModule from "../scripts/markers/marker.js";
@@ -48,7 +49,7 @@ class TestDialog extends EventTarget {
         return this.options.buttons.find(b => b.action === action).callback({}, { form });
     }
 }
-globalThis.foundry = { applications: { api: { DialogV2: TestDialog } }, utils: { deepClone: clone } };
+globalThis.foundry = { applications: { api: { DialogV2: TestDialog } }, utils: { deepClone: clone, debounce: fn => fn } };
 
 test("register world access on init, preserving trusted default", async () => {
     const hooks = {}, registered = {};
@@ -62,6 +63,8 @@ test("register world access on init, preserving trusted default", async () => {
     assert.equal(registered.mapSource.restricted, true);
     assert.deepEqual(Object.keys(registered.mapSource.choices), ["local", "proxy", "direct"]);
     assert.equal(registered.mapProxy.default, "/atlas-map/");
+    // Without an open scene there is no map to change, and nobody has to reload.
+    for (const key of ["mapLocalFile", "mapSource", "mapProxy"]) registered[key].onChange();
     const get = game.settings.get;
     game.settings.get = (_, key) => registered[key].default;
     try {
@@ -623,9 +626,10 @@ test("markers, paths, pins and tokens disappear when the planet is small and ret
         getCanvas: () => Object.assign(new EventTarget(), { style: {} }), getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, right: 1600, top: 0, bottom: 900 }) }),
         getZoom: () => view.zoom, getCenter: () => ({ lng: 0, lat: view.lat }), flyTo: options => { flight = options; },
         getLayer: id => layers.get(id), removeLayer: id => layers.delete(id),
-        addLayer: layer => { assert.ok(!layers.has(layer.id)); layers.set(layer.id, { ...layer, visibility: "visible" }); },
+        addLayer: layer => { assert.ok(!layers.has(layer.id)); layers.set(layer.id, { ...layer, visibility: layer.layout?.visibility ?? "visible" }); },
         setLayoutProperty: (id, key, value) => { assert.equal(key, "visibility"); layers.get(id).visibility = value; changes++; },
-        getSource: id => sources.get(id), addSource: id => sources.set(id, { setData() {} }), removeSource: id => sources.delete(id)
+        getSource: id => sources.get(id), addSource: id => sources.set(id, { setData() {} }), removeSource: id => sources.delete(id),
+        getStyle: () => ({ layers: [...layers.values()] }), getLayoutProperty: (id, key) => layers.get(id).layout?.[key], setPaintProperty() {}
     };
     // The map's own layers and the line being drawn stay.
     for (const id of new Wiki({ map }).layerIDs) layers.set(id, { id, visibility: "visible" });
@@ -635,7 +639,7 @@ test("markers, paths, pins and tokens disappear when the planet is small and ret
     const look = (zoom, lat = 32) => {
         Object.assign(view, { zoom, lat });
         for (const fn of on.move) fn();
-        const ours = [...layers.values()].filter(layer => !kept(layer.id)), shown = ours.filter(layer => layer.visibility === "visible");
+        const ours = [...layers.values()].filter(layer => !kept(layer.id) && layer.id !== "planet-label"), shown = ours.filter(layer => layer.visibility === "visible");
         assert.equal(ours.length, 14);
         assert.ok(shown.length === 0 || shown.length === ours.length, "all together");
         assert.ok([...layers.values()].filter(layer => kept(layer.id)).every(layer => layer.visibility === "visible"));
@@ -666,6 +670,19 @@ test("markers, paths, pins and tokens disappear when the planet is small and ret
         assert.equal(look(1.9), false);
         assert.equal(look(2.1, 80), true);
         markers.toggleProjection();
+        // One name replaces those of the map on a small globe, but never on the flat map.
+        const planet = () => layers.get("planet-label").visibility;
+        assert.equal(planet(), "none");
+        look(0.7);
+        assert.equal(planet(), "visible");
+        markers.toggleProjection();
+        assert.equal(planet(), "none");
+        markers.toggleProjection();
+        assert.equal(planet(), "visible");
+        look(-1.7, 80.9);
+        assert.equal(planet(), "visible");
+        look(-1.6, 80.9);
+        assert.equal(planet(), "none");
 
         // Actions from far out must not end with nothing on the map.
         const custom = markers.markers.find(m => m instanceof Custom);
@@ -687,6 +704,93 @@ test("markers, paths, pins and tokens disappear when the planet is small and ret
         globalThis.Hooks = before.hooks;
         game.settings.get = before.get;
         ui.notifications.info = before.info;
+    }
+});
+
+test("a small globe shows one name in the middle instead of the names of the map", () => {
+    const layers = new Map([
+        { id: "ocean", type: "fill", source: "golarion" }, { id: "nations", type: "symbol", source: "golarion" },
+        { id: "off", type: "symbol", source: "golarion", layout: { visibility: "none" } }, { id: "pins", type: "symbol", source: "scene" }
+    ].map(layer => [layer.id, { ...layer, layout: { ...layer.layout } }]));
+    const center = { lng: 0, lat: 0 }, data = [];
+    let zoom = 3, shift, changes = 0;
+    const map = {
+        getStyle: () => ({ layers: [...layers.values()] }), getLayoutProperty: (id, key) => layers.get(id).layout[key],
+        setLayoutProperty: (id, key, value) => { layers.get(id).layout[key] = value; changes++; },
+        addSource() {}, getSource: () => ({ setData: value => data.push(value) }), addLayer: layer => layers.set(layer.id, layer),
+        getCenter: () => center, getZoom: () => zoom, setPaintProperty: (id, key, value) => { assert.deepEqual([id, key], ["planet-label", "text-translate"]); shift = value; }
+    };
+    const { localize } = game.i18n, planet = lang => JSON.parse(readFileSync(new URL(`../languages/${lang}.json`, import.meta.url)))["ATLAS.planet"];
+    // The name follows the language of the interface.
+    game.i18n.localize = key => key === "ATLAS.planet" ? planet("ru") : key;
+    const label = new PlanetLabel(map);
+    game.i18n.localize = localize;
+    assert.deepEqual(["en", "ru"].map(planet), ["Golarion", "Голарион"]);
+    const visible = () => [...layers.values()].filter(layer => layer.layout.visibility !== "none").map(layer => layer.id);
+    const update = diameter => { zoom = Math.log2(diameter * Math.PI / 512 * Math.cos(center.lat * Math.PI / 180)); label.update(diameter); };
+
+    update(900);
+    assert.deepEqual(visible(), ["ocean", "nations", "pins"]);
+    assert.equal(changes, 0, "nothing to do on a big globe");
+    update(200);
+    assert.deepEqual(visible(), ["ocean", "pins", "planet-label"]);
+    assert.equal(layers.get("planet-label").layout["text-field"], "Голарион");
+    // The letters shrink with the planet but stay readable, and the word stays on the disc.
+    assert.equal(data.at(-1).properties.size, 30);
+    update(80);
+    assert.equal(data.at(-1).properties.size, 12);
+    update(41);
+    assert.equal(data.at(-1).properties.size, 10);
+
+    // The point never moves, only its shift, which turns with the globe at once.
+    const sent = data.length;
+    const middle = () => [shift[0] / (512 * 2 ** zoom) * 360, 360 / Math.PI * Math.atan(Math.exp(-shift[1] / (512 * 2 ** zoom) * 2 * Math.PI)) - 90];
+    for (const [lng, lat] of [[0, 0], [35, -7], [-179, 60], [179.9, -84]]) {
+        Object.assign(center, { lng, lat });
+        update(41);
+        const [x, y] = middle();
+        assert.ok(Math.abs(x - lng) < 1e-6 && Math.abs(y - lat) < 1e-6, `${lng}, ${lat}`);
+    }
+    assert.equal(data.length, sent);
+
+    // The names come back as they were, also on the flat map.
+    update(327);
+    assert.deepEqual(visible(), ["ocean", "nations", "pins"]);
+    update(100);
+    label.update(Infinity);
+    assert.deepEqual(visible(), ["ocean", "nations", "pins"]);
+});
+
+test("path lengths are shown in kilometers or miles without changing the saved path", () => {
+    const before = { get: game.settings.get, i18n: game.i18n }, labels = [];
+    const text = lang => JSON.parse(readFileSync(new URL(`../languages/${lang}.json`, import.meta.url)));
+    const use = (lang, units) => {
+        const texts = text(lang);
+        game.settings.get = (_, key) => { assert.equal(key, "distanceUnits"); return units; };
+        game.i18n = { lang, localize: key => texts[key], format: (key, { distance }) => texts[key].replace("{distance}", distance) };
+    };
+    const saved = [{ id: "1", label: "Road", points: [[0, 0], [10, 0]], totalDistance: 1609.344 }];
+    const manager = { rendered: true, element: { querySelector: () => manager }, innerHTML: "" };
+    const path = Object.assign(Object.create(Path.prototype), { mapMarkers: {
+        map: { getSource: id => ({ setData: data => { if (id === "path-label-source") labels.push(data.features[0].properties.label); } }) },
+        scene: { getFlag: () => saved }, dialogs: { windows: new Map([["manager:paths", manager]]) } } });
+    try {
+        use("en", "km");
+        assert.deepEqual([0, 0.4567, 1, 1234.56].map(km => path._formatDistance(km)), ["0 m", "457 m", "1.0 km", "1234.6 km"]);
+        path.refreshDistances();
+        use("en", "mi");
+        assert.deepEqual([0.3048, 1.609344, 160.9344].map(km => path._formatDistance(km)), ["1000 ft", "1.0 mi", "100.0 mi"]);
+        path.refreshDistances();
+        assert.match(manager.innerHTML, />1000\.0 mi</, "an open list changes too");
+        use("ru", "km");
+        assert.equal(path._formatDistance(12.34), "12,3 км");
+        use("ru", "mi");
+        path.refreshDistances();
+        assert.deepEqual(labels, ["Road\n1609.3 km", "Road\n1000.0 mi", "Road\n1000,0 мили"]);
+        assert.equal(saved[0].totalDistance, 1609.344);
+    } finally {
+        game.settings.get = before.get;
+        game.i18n = before.i18n;
     }
 });
 

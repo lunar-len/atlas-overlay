@@ -151,7 +151,7 @@ export class PathMarker extends Marker {
                 showLabel: true
             };
             this.map.dragPan.disable();
-            ui.notifications?.info(game.i18n?.localize("ATLAS.notification.drawPathActive") ?? "Click on the globe to place waypoints. Double-click or press Enter to finish.");
+            ui.notifications.info(game.i18n.localize("ATLAS.notification.drawPathActive"));
         } else {
             this._finalizePath();
             this.map.dragPan.enable();
@@ -251,10 +251,18 @@ export class PathMarker extends Marker {
         this.labelSource?.setData({ type: "FeatureCollection", features: labelFeatures });
     }
 
+    // Paths are stored in kilometers. The setting changes only what is shown.
     _formatDistance(km) {
-        if (km < 1) return `${(km * 1000).toFixed(0)} m`;
-        return `${km.toFixed(1)} km`;
+        const miles = game.settings.get(MODULE_ID, "distanceUnits") === "mi";
+        const [large, small, unit, part] = miles ? [km / 1.609344, km * 1000 / 0.3048, "mi", "ft"] : [km, km * 1000, "km", "m"];
+        const number = (value, digits) => value.toLocaleString(game.i18n.lang,
+            { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+        return large < 1 ? game.i18n.format("ATLAS.distance." + part, { distance: number(small, 0) })
+            : game.i18n.format("ATLAS.distance." + unit, { distance: number(large, 1) });
     }
+
+    // Draws the labels and an open list again.
+    refreshDistances() { this.loadFromScene(); }
 
     // ── Persistence ───────────────────────────────────────────────────
     loadFromScene() {
@@ -324,7 +332,7 @@ export class PathMarker extends Marker {
             <div class="globe-dialog-form">
                 <div class="form-group">
                     <label>${game.i18n.localize("ATLAS.dialog.editPath.label")}</label>
-                    <input name="label" type="text" value="${safeLabel}" placeholder="Optional name" autofocus />
+                    <input name="label" type="text" value="${safeLabel}" placeholder="${game.i18n.localize("ATLAS.dialog.editPath.placeholder")}" autofocus />
                 </div>
                 <div class="form-group color-row">
                     <div class="color-field">

@@ -14,7 +14,8 @@ export function sourceLabel(type) {
 // Describe the map of the open scene, or the one that the next scene will use.
 export function describeMap(settings, { state, type, version, maxZoom } = {}) {
     const text = (key, data) => game.i18n.format("ATLAS.mapInfo." + key, data);
-    const map = candidates(settings).find(c => !type || c.type === type);
+    // The setting may still name a map whose module was removed.
+    const map = candidates(settings).find(c => type ? c.type === type : !c.id || settings.installed(c.id));
     const parts = [sourceLabel(map.type)], notes = [];
     if (map.type === "local") {
         parts.push(plainPath(map.local));
@@ -42,6 +43,22 @@ function fill(row) {
 export function setCurrentMap(next) {
     current = next;
     for (const row of document.querySelectorAll(".atlas-map-info")) fill(row);
+}
+
+// Players do not see the settings of the world and so not the row below. They get
+// a row of their own with a button that shows who made the map.
+export function registerCredits() {
+    if (game.user.can("SETTINGS_MODIFY")) return;
+    const text = key => game.i18n.localize("ATLAS.credits." + key), { DialogV2 } = foundry.applications.api;
+    game.settings.registerMenu(MODULE_ID, "credits", {
+        name: "ATLAS.credits.name", hint: "ATLAS.credits.hint", label: "ATLAS.credits.show", icon: "fa-solid fa-circle-info", restricted: false,
+        type: class extends DialogV2 {
+            constructor() {
+                super({ window: { title: text("name") }, content: `<p>${text("hint")}</p><p>${credits}</p>`,
+                    buttons: [{ action: "ok", label: text("close") }] });
+            }
+        }
+    });
 }
 
 // The row goes above Map File in the settings window. Only GMs see these settings.

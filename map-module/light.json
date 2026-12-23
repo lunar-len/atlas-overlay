@@ -1,0 +1,20 @@
+{
+    "id": "atlas-overlay-map-light",
+    "title": "Atlas Overlay: Golarion Map (Light)",
+    "type": "module",
+    "description": "A smaller map for Atlas Overlay, made from the interactive map by the PathfinderWiki mapping project: every place of the original and street level detail in the cities, but simpler lines between them. Choose it instead of the standard Golarion Map to save space: it takes about 93 MB on disk. It holds data only and works without an Internet connection. The version is the date of the copy.",
+    "version": "0.0.0",
+    "compatibility": {
+        "minimum": "14",
+        "verified": "14"
+    },
+    "authors": [
+        { "name": "len" }
+    ],
+    "url": "https://github.com/lunar-len/atlas-overlay",
+    "manifest": "https://github.com/lunar-len/atlas-overlay/releases/download/map/atlas-overlay-map-light.json",
+    "download": "https://github.com/lunar-len/atlas-overlay/releases/download/map/atlas-overlay-map-light.zip",
+    "readme": "https://github.com/lunar-len/atlas-overlay/blob/main/README.md",
+    "license": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+    "bugs": "https://github.com/lunar-len/atlas-overlay/issues"
+}

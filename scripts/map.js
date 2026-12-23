@@ -21,10 +21,15 @@ export function fallbackMessage(type, isGM) {
     return "ATLAS.notification." + (type === "overview" && isGM ? "overview" : "fallback");
 }
 
+// All that decides which map is drawn and what is said about it. An address of
+// a proxy that is not in use, for example, changes nothing.
+const plan = settings => JSON.stringify([candidates(settings), !!settings.local?.trim()]);
+
 export function createMap({ engine, style }, container, view) {
     const map = new engine.Map({
         container, hash: "location", center: view?.center ?? [20, 20], zoom: view?.zoom ?? 3,
-        attributionControl: { compact: true }, pitchWithRotate: false, style
+        // The interface of Foundry covers the corners. The settings name the authors.
+        attributionControl: false, pitchWithRotate: false, style
     });
     map.keyboard.disable();
     map.dragRotate.disable();
@@ -40,6 +45,7 @@ export function createMap({ engine, style }, container, view) {
 export class MapSession {
     constructor(container, settings, attach, report, prepare = prepareMap) {
         this.container = container;
+        this.settings = settings;
         this.queue = candidates(settings);
         this.attach = attach;
         this.report = report;
@@ -57,12 +63,49 @@ export class MapSession {
 
     close() {
         this.closed = true;
+        clearTimeout(this.changeTimer);
         this.clear();
+    }
+
+    // Rebuilding the overlay closes scene dialogs. Keep unsaved work alive
+    // until the GM finishes drawing, dragging or editing.
+    get busy() {
+        const current = this.overlay;
+        return !!(current && (current.isPathDrawing || current.dialogs?.windows.size || current.markers?.some(m => m.dragging?.id)));
+    }
+
+    // Where the next map opens, so that the user stays in the same place.
+    get nextView() {
+        return this.overlay ? { center: this.map.getCenter(), zoom: this.map.getZoom(), is2D: this.overlay.is2D } : this.view;
+    }
+
+    // The GM saved the map settings. Every client draws another map without a
+    // reload. The first time that a world saves its settings, Foundry reports all
+    // of them, also the ones that stayed the same. A choice can also be taken back
+    // while it waits. In both cases the map is already the right one.
+    change(settings) {
+        clearTimeout(this.changeTimer);
+        if (this.closed) return;
+        if (plan(settings) === plan(this.settings)) {
+            this.waiting = false;
+            return;
+        }
+        if (this.busy) {
+            if (!this.waiting) this.report("waiting");
+            this.waiting = true;
+            this.changeTimer = setTimeout(() => this.change(settings), 500);
+            return;
+        }
+        this.settings = settings;
+        this.queue = candidates(settings);
+        this.start(this.nextView);
     }
 
     async start(view) {
         if (this.closed) return;
+        this.view = view;
         this.clear();
+        this.pending = this.waiting = false;
         const candidate = this.queue.shift();
         if (!candidate) {
             this.report("failed");
@@ -71,21 +114,15 @@ export class MapSession {
         const { signal } = this.attempt = new AbortController();
         const fail = err => {
             if (signal.aborted) return;
-            // Rebuilding the overlay closes scene dialogs. Keep unsaved work
-            // alive until the GM finishes drawing, dragging or editing.
-            const current = this.overlay;
-            if (current && (current.isPathDrawing || current.dialogs?.windows.size ||
-                current.markers?.some(m => m.dragging?.id))) {
+            if (this.busy) {
                 if (!this.pending) this.report("pending", candidate.type);
                 this.pending = true;
                 clearTimeout(this.timer);
                 this.timer = setTimeout(() => fail(err), 500);
                 return;
             }
-            this.pending = false;
             console.warn("Atlas Overlay | " + candidate.type, err);
-            const nextView = this.overlay ? { center: this.map.getCenter(), zoom: this.map.getZoom(), is2D: this.overlay.is2D } : view;
-            this.start(nextView);
+            this.start(this.nextView);
         };
         this.report("loading", candidate.type);
         // Browsers do not draw hidden tabs, so a healthy map cannot finish

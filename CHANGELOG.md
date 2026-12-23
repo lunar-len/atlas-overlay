@@ -2,6 +2,32 @@
 
 All notable changes to Atlas Overlay are documented here.
 
+## 0.3.1
+
+- One list, **Golarion Map**, replaces the settings Map Source and Map File. By
+  default Atlas uses the installed map and asks nothing. If several are installed,
+  choose one in the list. Each map has a short description, and maps that are not
+  installed have a button that copies their manifest URL. Saved settings and your
+  own map files keep working.
+- Another map is drawn for everybody as soon as the GM saves the settings, without
+  a reload and in the same place. Unsaved work in Atlas windows is not lost: the
+  map changes after they are closed.
+- If the module of the chosen map was removed, Atlas uses another installed map
+  instead of reporting an error.
+- Added a smaller map, **Atlas Overlay: Golarion Map (Light)**: 63 MB to download
+  and 93 MB on disk instead of 101 MB and 220 MB. It has every place and name of
+  the other maps and street level detail in the cities, but simpler lines between
+  them. Its manifest URL is in the settings and in the README.
+- A small globe shows one name, Golarion, instead of the names on the map, which
+  covered the planet when you zoomed far out.
+- The scene no longer shows the credits of the map in its corner, where the
+  interface of Foundry covered them. The GM finds them in the module settings under
+  **Current Map** as before, players under the new entry **Map Authors**.
+- Added the world setting **Distance Units**: path lengths in kilometers and meters
+  (default) or in miles and feet. Saved paths do not change.
+- Added a Russian interface. The names on the map stay English, except for the one on
+  a small globe.
+
 ## 0.3.0
 
 - Requires Foundry 14. Foundry 13 refuses this update and keeps 0.2.2, the last

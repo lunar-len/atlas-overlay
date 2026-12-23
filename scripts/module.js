@@ -1,11 +1,15 @@
 import { MapMarkers } from "./markers-on-globe.js";
 import { MapSession, fallbackMessage, isFallback, mapSettings, projection } from "./map.js";
-import { addMapInfo, setCurrentMap, sourceLabel } from "./map-info.js";
+import { addMapInfo, registerCredits, setCurrentMap, sourceLabel } from "./map-info.js";
+import { addMapPicker } from "./map-picker.js";
 import { LEGACY, AUTO } from "./tiles/providers.js";
 import { addHooks } from "./hooks.js";
 
 import { MODULE_ID } from "./constants.js";
 // ── Settings registration ─────────────────────────────────────────────
+// Saving the settings window can change three of them, one after the other.
+const changeMap = foundry.utils.debounce(() => session?.change(mapSettings()), 500);
+
 function registerSettings() {
     // The map path from 0.2.x, read-only. It supplies the default below.
     game.settings.register(MODULE_ID, "mapTilesUrl", {
@@ -20,20 +24,18 @@ function registerSettings() {
         type: String,
         restricted: true,
         default: oldPath === LEGACY ? AUTO : oldPath,
-        onChange: () => ui.notifications.info(game.i18n.localize("ATLAS.settings.mapTilesUrl.reload"))
+        onChange: changeMap
     });
-
-    const reload = () => ui.notifications.info(game.i18n.localize("ATLAS.settings.mapTilesUrl.reload"));
     game.settings.register(MODULE_ID, "mapSource", {
         name: "ATLAS.settings.mapSource.name", hint: "ATLAS.settings.mapSource.hint",
         scope: "world", config: true, restricted: true, type: String,
         choices: { local: "ATLAS.source.local", proxy: "ATLAS.source.proxy", direct: "ATLAS.source.direct" },
-        default: "local", onChange: reload
+        default: "local", onChange: changeMap
     });
     game.settings.register(MODULE_ID, "mapProxy", {
         name: "ATLAS.settings.mapProxy.name", hint: "ATLAS.settings.mapProxy.hint",
         scope: "world", config: true, restricted: true, type: String,
-        default: "/atlas-map/", onChange: reload
+        default: "/atlas-map/", onChange: changeMap
     });
 
     game.settings.register(MODULE_ID, "wikiAccess", {
@@ -65,6 +67,17 @@ function registerSettings() {
         default: "solid",
         onChange: () => game.modules.get(MODULE_ID)?.mapMarkers?.refreshPathStyle?.()
     });
+
+    game.settings.register(MODULE_ID, "distanceUnits", {
+        name: "ATLAS.settings.distanceUnits.name",
+        hint: "ATLAS.settings.distanceUnits.hint",
+        scope: "world",
+        config: true,
+        type: String,
+        choices: { km: "ATLAS.settings.distanceUnits.km", mi: "ATLAS.settings.distanceUnits.mi" },
+        default: "km",
+        onChange: () => game.modules.get(MODULE_ID)?.mapMarkers?.refreshDistances?.()
+    });
 }
 
 // ── Settings UI: inject a FilePicker button next to the Map Tiles URL field ──
@@ -73,7 +86,6 @@ Hooks.on("renderSettingsConfig", (app, html) => {
     const input = root.querySelector(`input[name="${MODULE_ID}.mapLocalFile"]`);
     if (!input || input.dataset.atlasFpWired) return;
     input.dataset.atlasFpWired = "1";
-    addMapInfo(root);
 
     const btn = document.createElement("button");
     btn.type = "button";
@@ -102,10 +114,13 @@ Hooks.on("renderSettingsConfig", (app, html) => {
     input.parentNode.insertBefore(wrap, input);
     wrap.appendChild(input);
     wrap.appendChild(btn);
+    addMapInfo(root);
+    addMapPicker(root);
 });
 
 // ── Foundry hooks ─────────────────────────────────────────────────────
 Hooks.once("init", registerSettings);
+Hooks.once("setup", registerCredits);
 Hooks.once("ready", addHooks);
 
 Hooks.on("getSceneControlButtons", (controls) => {
@@ -197,17 +212,19 @@ Hooks.on("canvasReady", (canvas) => {
     const mod = game.modules.get(MODULE_ID);
     const container = document.createElement("div");
     container.id = "maplibre-container";
-    document.body.append(container);
-    const settings = mapSettings();
-    session = new MapSession(container, settings, (map, lookup, view) => {
+    session = new MapSession(container, mapSettings(), (map, lookup, view) => {
         mod.mapMarkers = new MapMarkers(map, scene, projection, lookup, view);
         ui.controls.render();
         return mod.mapMarkers;
     }, (state, type, prepared) => {
-        const { version, maxZoom } = prepared ?? {};
+        // Another map was chosen, but the current one stays while something is open.
+        if (state === "waiting") return ui.notifications.info(game.i18n.localize("ATLAS.source.waiting"));
+        const { version, maxZoom } = prepared ?? {}, { settings } = session;
         setCurrentMap({ state, type, version, maxZoom, settings });
         if (state === "pending") return ui.notifications.warn(game.i18n.localize("ATLAS.source.pending"));
         if (state !== "ready") mod.mapMarkers = null;
+        // Taken away when no map could be drawn, needed again for the next one.
+        if (state === "loading" && !container.isConnected) document.body.append(container);
         if (state === "failed") {
             container.remove();
             ui.notifications.error(game.i18n.localize("ATLAS.notification.mapLoadError"));
