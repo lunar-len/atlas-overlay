@@ -2,10 +2,10 @@
     "id": "atlas-overlay",
     "title": "Atlas Overlay",
     "type": "module",
-    "description": "An interactive 3D globe / 2D map overlay for Foundry VTT scenes. Place persistent markers and draw measured paths on top of a vector map, with ping-to-attention, custom marker images, and per-scene enablement. Ships with the Pathfinder Wiki Golarion tileset; arbitrary PMTiles URLs can be configured.",
-    "version": "0.2.2",
+    "description": "An interactive 3D globe / 2D map overlay for Foundry VTT scenes. Place persistent markers and draw measured paths on top of a vector map, with ping-to-attention, custom marker images, and per-scene enablement. Comes with a Golarion map as a separate data module. Advanced users can stream PathfinderWiki through a proxy or use their own PMTiles map.",
+    "version": "0.3.0",
     "compatibility": {
-        "minimum": "13",
+        "minimum": "14",
         "verified": "14",
         "maximum": "14"
     },
@@ -18,6 +18,14 @@
                 "id": "lib-wrapper",
                 "type": "module",
                 "compatibility": { "minimum": "1.0.0.0" }
+            }
+        ],
+        "recommends": [
+            {
+                "id": "atlas-overlay-map-standard",
+                "type": "module",
+                "manifest": "https://github.com/lunar-len/atlas-overlay/releases/download/map/atlas-overlay-map-standard.json",
+                "reason": "The Golarion map (about 100 MB to download, 220 MB on disk). Without it Atlas shows a rough overview. Not needed if you install the full map."
             }
         ]
     },

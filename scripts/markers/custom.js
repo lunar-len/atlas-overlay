@@ -1,5 +1,5 @@
-import { Marker } from "./marker.js";
-import { showContextMenu, scaleFieldHtml, wireScaleSliders, percentToScale, clampScaleValue, escapeHtml, confirmDelete, safeColor } from "../utils.js";
+import { Marker, labelAround } from "./marker.js";
+import { canReadJournal, openJournal, showContextMenu, scaleFieldHtml, wireScaleSliders, percentToScale, clampScaleValue, escapeHtml, changedFields, confirmDelete, safeColor } from "../utils.js";
 import { MODULE_ID } from "../constants.js";
 const FLAG_KEY = "custom-markers";
 const DEFAULT_ICON_KEY = "custom-default-circle";
@@ -113,11 +113,10 @@ export class CustomMarker extends Marker {
                         4, ["*", 12, ["coalesce", ["get", "labelScale"], 1]],
                         8, ["*", 14, ["coalesce", ["get", "labelScale"], 1]]
                     ],
-                    "text-anchor": "top",
-                    "text-offset": [0, 0.8],
                     "text-font": ["NotoSans-Medium"],
-                    "text-allow-overlap": true,
-                    "text-ignore-placement": true,
+                    ...labelAround(0.8),
+                    // A marker without an icon is only its label, so place it first.
+                    "symbol-sort-key": ["case", ["get", "labelOnly"], 0, 1],
                 },
                 paint: {
                     "text-color": ["coalesce", ["get", "textColor"], DEFAULT_TEXT_COLOR],
@@ -159,13 +158,16 @@ export class CustomMarker extends Marker {
     // ── Persistence ───────────────────────────────────────────────────
     async loadFromScene() {
         this.data = foundry.utils.deepClone(this.scene.getFlag(MODULE_ID, FLAG_KEY) ?? []);
+        // Keep a pending drag separate from scene snapshots received mid-gesture.
+        if (this.dragging.position) {
+            const moving = this.data.find(d => d.id === this.dragging.id);
+            if (moving) Object.assign(moving, this.dragging.position);
+        }
+        const manager = this.mapMarkers.dialogs.windows.get("manager:markers");
+        if (manager?.rendered) manager.element.querySelector(".globe-manager").innerHTML = this._managerContent();
         // Pre-load custom icons; default-circle icon is already registered in _createLayers
         await Promise.all(this.data.map(d => this._loadIcon(d.icon)));
-        this._refreshFeatures();
-    }
-
-    async _saveToScene() {
-        await this.scene.setFlag(MODULE_ID, FLAG_KEY, this.data);
+        if (this.mapMarkers) this._refreshFeatures();
     }
 
     _refreshFeatures() {
@@ -195,6 +197,7 @@ export class CustomMarker extends Marker {
                 properties: {
                     id: d.id,
                     label: d.label,
+                    labelOnly: !!d.hideIcon,
                     textColor: d.textColor ?? DEFAULT_TEXT_COLOR,
                     haloColor: d.haloColor ?? DEFAULT_HALO_COLOR,
                     labelScale: clampScaleValue(d.labelScale)
@@ -226,7 +229,7 @@ export class CustomMarker extends Marker {
         if (!key || this.map.hasImage(key)) return;
         try {
             const data = await this._fetchToImageData(iconPath, MAX_ICON_PX);
-            if (!this.map.hasImage(key)) this.map.addImage(key, data);
+            if (this.mapMarkers && !this.map.hasImage(key)) this.map.addImage(key, data);
         } catch (e) {
             console.warn(`[${MODULE_ID}] Failed to load icon: ${iconPath}`, e);
             // Don't fail — feature will render with default circle via coalesce expression
@@ -263,7 +266,7 @@ export class CustomMarker extends Marker {
 
     // ── CRUD ──────────────────────────────────────────────────────────
     showCreateDialog(lngLat) {
-        new Dialog({
+        this.mapMarkers.dialogs.open("marker:new", {
             title: game.i18n.localize("ATLAS.dialog.newMarker.title"),
             content: this._buildForm(),
             buttons: {
@@ -276,27 +279,25 @@ export class CustomMarker extends Marker {
                         d.id = crypto.randomUUID();
                         d.lng = lngLat.lng;
                         d.lat = lngLat.lat;
-                        await this._loadIcon(d.icon);
-                        this.data.push(d);
-                        this._refreshFeatures();
-                        await this._saveToScene();
+                        await this.commitRecord(FLAG_KEY, d.id, d, "create");
                     }
                 }
             },
             default: "ok",
             render: (html) => this._wireDialog(html)
-        }).render(true);
+        });
     }
 
     showEditDialog(id) {
         const marker = this.data.find(d => d.id === id);
         if (!marker) return;
-        new Dialog({
+        let initial;
+        this.mapMarkers.dialogs.open(`marker:${id}`, {
             title: game.i18n.localize("ATLAS.dialog.editMarker.title"),
             content: this._buildForm(marker),
             buttons: {
                 delete: {
-                    label: `<span style="color:#ff7070">${game.i18n.localize("ATLAS.dialog.editPath.delete")}</span>`,
+                    label: game.i18n.localize("ATLAS.dialog.editPath.delete"),
                     callback: async () => { await this.deleteMarker(id); /* will prompt for confirm */ }
                 },
                 cancel: { label: game.i18n.localize("ATLAS.dialog.editPath.cancel") },
@@ -304,34 +305,33 @@ export class CustomMarker extends Marker {
                     label: game.i18n.localize("ATLAS.dialog.editMarker.save"),
                     callback: async (html) => {
                         const updates = this._readForm(html);
-                        if (!(await this._confirmIfInvisible(updates))) return;
-                        Object.assign(marker, updates);
-                        await this._loadIcon(marker.icon);
-                        this._refreshFeatures();
-                        await this._saveToScene();
+                        const patch = changedFields(initial, updates);
+                        if (!Object.keys(patch).length) return;
+                        if (!(await this._confirmIfInvisible(updates, id))) return;
+                        await this.commitRecord(FLAG_KEY, id, patch);
                     }
                 }
             },
             default: "ok",
-            render: (html) => this._wireDialog(html)
-        }).render(true);
+            render: (html) => {
+                this._wireDialog(html);
+                initial = this._readForm(html);
+            }
+        });
     }
 
     async deleteMarker(id, { confirm = true } = {}) {
         const marker = this.data.find(d => d.id === id);
         if (!marker) return false;
         if (confirm) {
-            const ok = await confirmDelete(marker.label || game.i18n.localize("ATLAS.manager.unnamedMarker"));
+            const ok = await confirmDelete(this.mapMarkers.dialogs, `marker:${id}`, marker.label || game.i18n.localize("ATLAS.manager.unnamedMarker"));
             if (!ok) return false;
         }
-        this.data = this.data.filter(d => d.id !== id);
-        this._refreshFeatures();
-        await this._saveToScene();
-        return true;
+        return this.commitRecord(FLAG_KEY, id, null, "delete");
     }
 
     // ── Manager dialog ────────────────────────────────────────────────
-    showManager() {
+    _managerContent() {
         const rowsHtml = this.data.length
             ? this.data.map(d => this._renderManagerRow(d)).join("")
             : `<p class="globe-manager-empty">${game.i18n.localize("ATLAS.manager.noMarkers")}</p>`;
@@ -347,15 +347,19 @@ export class CustomMarker extends Marker {
                 <tbody>${rowsHtml}</tbody>
             </table>
         ` : rowsHtml;
-        const content = `<div class="globe-manager">${tableHtml}</div>`;
-        const dlg = new Dialog({
+        return tableHtml;
+    }
+
+    showManager() {
+        const content = `<div class="globe-manager">${this._managerContent()}</div>`;
+        this.mapMarkers.dialogs.open("manager:markers", {
             title: game.i18n.localize("ATLAS.manager.markersTitle"),
             content,
             buttons: { close: { label: game.i18n.localize("ATLAS.manager.close") } },
             default: "close",
-            render: (html) => this._wireManagerActions(html, dlg)
-        }, { width: 520, classes: ["dialog", "globe-manager-dialog"] });
-        dlg.render(true);
+            width: 520,
+            render: (html, dlg) => this._wireManagerActions(html, dlg)
+        });
     }
 
     _renderManagerRow(d) {
@@ -367,13 +371,13 @@ export class CustomMarker extends Marker {
             ? `<i class="fa-solid fa-image" style="color:#aaa;width:14px;"></i>`
             : `<span class="globe-color-swatch" style="background:${safeColor(d.color, DEFAULT_COLOR)}"></span>`;
         return `
-            <tr data-id="${d.id}">
+            <tr data-id="${escapeHtml(d.id)}">
                 <td>${swatch} ${name}</td>
                 <td class="coords">${coords}</td>
                 <td class="actions">
-                    <button type="button" data-action="pan-to" title="${game.i18n.localize("ATLAS.manager.panTo")}"><i class="fa-solid fa-crosshairs"></i></button>
-                    <button type="button" data-action="edit" title="${game.i18n.localize("ATLAS.contextMenu.edit")}"><i class="fa-solid fa-pen"></i></button>
-                    <button type="button" data-action="delete" title="${game.i18n.localize("ATLAS.contextMenu.delete")}" class="danger"><i class="fa-solid fa-trash"></i></button>
+                    <button type="button" data-atlas-action="pan-to" title="${game.i18n.localize("ATLAS.manager.panTo")}"><i class="fa-solid fa-crosshairs"></i></button>
+                    <button type="button" data-atlas-action="edit" title="${game.i18n.localize("ATLAS.contextMenu.edit")}"><i class="fa-solid fa-pen"></i></button>
+                    <button type="button" data-atlas-action="delete" title="${game.i18n.localize("ATLAS.contextMenu.delete")}" class="danger"><i class="fa-solid fa-trash"></i></button>
                 </td>
             </tr>
         `;
@@ -381,7 +385,7 @@ export class CustomMarker extends Marker {
 
     _wireManagerActions(html, dlg) {
         const $html = html.jquery ? html : $(html);
-        $html.on("click", "button[data-action]", async (e) => {
+        $html.on("click", "button[data-atlas-action]", async (e) => {
             e.preventDefault();
             const btn = e.currentTarget;
             const row = btn.closest("tr[data-id]");
@@ -389,12 +393,10 @@ export class CustomMarker extends Marker {
             if (!id) return;
             const marker = this.data.find(d => d.id === id);
             if (!marker) return;
-            const action = btn.dataset.action;
+            const action = btn.dataset.atlasAction;
             if (action === "pan-to") {
-                this.map.flyTo({ center: [marker.lng, marker.lat], duration: 800 });
-                dlg.close();
+                this.panBeside(dlg, [marker.lng, marker.lat]);
             } else if (action === "edit") {
-                dlg.close();
                 this.showEditDialog(id);
             } else if (action === "delete") {
                 const removed = await this.deleteMarker(id);
@@ -409,7 +411,7 @@ export class CustomMarker extends Marker {
     _wireDialog(html) {
         const $html = html.jquery ? html : $(html);
         wireScaleSliders($html);
-        $html.find('[data-action="browse-icon"]').on("click", () => {
+        $html.find('[data-atlas-action="browse-icon"]').on("click", () => {
             const $input = $html.find('[name="icon"]');
             const FilePickerImpl = foundry.applications?.apps?.FilePicker?.implementation
                 ?? foundry.applications?.apps?.FilePicker
@@ -436,7 +438,7 @@ export class CustomMarker extends Marker {
         const labelScale = existing?.labelScale ?? 1;
         const browseTitle = game.i18n.localize("ATLAS.dialog.newMarker.browseIcon");
         return `
-            <form class="globe-dialog-form">
+            <div class="globe-dialog-form">
                 <div class="form-group">
                     <label>${game.i18n.localize("ATLAS.dialog.newMarker.label")}</label>
                     <input name="label" type="text" value="${escapeHtml(label)}" placeholder="Marker name" autofocus />
@@ -457,7 +459,7 @@ export class CustomMarker extends Marker {
                     <label>${game.i18n.localize("ATLAS.dialog.newMarker.icon")}</label>
                     <div class="globe-filepicker">
                         <input name="icon" type="text" value="${escapeHtml(icon)}" placeholder="Default circle (leave empty)" />
-                        <button type="button" data-action="browse-icon" title="${browseTitle}">
+                        <button type="button" data-atlas-action="browse-icon" title="${browseTitle}">
                             <i class="fa-solid fa-file-image"></i>
                         </button>
                     </div>
@@ -465,15 +467,15 @@ export class CustomMarker extends Marker {
                 <div class="form-group color-row">
                     <div class="color-field">
                         <label>${game.i18n.localize("ATLAS.dialog.newMarker.color")}</label>
-                        <input name="color" type="color" value="${color}" />
+                        <input name="color" type="color" value="${escapeHtml(color)}" />
                     </div>
                     <div class="color-field">
                         <label>${game.i18n.localize("ATLAS.dialog.newMarker.textColor")}</label>
-                        <input name="textColor" type="color" value="${textColor}" />
+                        <input name="textColor" type="color" value="${escapeHtml(textColor)}" />
                     </div>
                     <div class="color-field">
                         <label>${game.i18n.localize("ATLAS.dialog.newMarker.haloColor")}</label>
-                        <input name="haloColor" type="color" value="${haloColor}" />
+                        <input name="haloColor" type="color" value="${escapeHtml(haloColor)}" />
                     </div>
                 </div>
                 <p class="globe-hint">${game.i18n.localize("ATLAS.dialog.newMarker.colorHint")}</p>
@@ -483,7 +485,7 @@ export class CustomMarker extends Marker {
                     <label>${game.i18n.localize("ATLAS.dialog.newMarker.journal")}</label>
                     <input name="journalId" type="text" value="${escapeHtml(journalId)}" placeholder="Journal Entry ID" />
                 </div>
-            </form>
+            </div>
         `;
     }
 
@@ -508,23 +510,18 @@ export class CustomMarker extends Marker {
      * invisible on the map. Confirm before saving in that case.
      * @returns {Promise<boolean>} true to proceed with save, false to abort
      */
-    async _confirmIfInvisible(d) {
+    async _confirmIfInvisible(d, id = "new") {
         if (d.hideIcon && !d.showLabel) {
-            const ok = await Dialog.confirm({
-                title: game.i18n.localize("ATLAS.dialog.invisibleMarker.title"),
-                content: `<p>${game.i18n.localize("ATLAS.dialog.invisibleMarker.body")}</p>`,
-                defaultYes: false
-            });
-            return ok === true;
+            return this.mapMarkers.dialogs.confirm(`invisible:${id}`,
+                game.i18n.localize("ATLAS.dialog.invisibleMarker.title"),
+                `<p>${game.i18n.localize("ATLAS.dialog.invisibleMarker.body")}</p>`);
         }
         return true;
     }
 
     // ── Journal ───────────────────────────────────────────────────────
     _openJournal(journalId) {
-        const journal = game.journal.get(journalId);
-        if (journal) journal.sheet?.render(true);
-        else ui.notifications.warn("Journal entry not found.");
+        openJournal(game.journal.get(journalId));
     }
 
     // ── Live sync ─────────────────────────────────────────────────────
@@ -542,6 +539,7 @@ export class CustomMarker extends Marker {
     // ── Event handlers ────────────────────────────────────────────────
     addMapListeners() {
         this.map.on("dblclick", (e) => {
+            if (e.originalEvent?.altKey || this.mapMarkers.isPathDrawing) return;
             const feats = this.map.queryRenderedFeatures(e.point, { layers: this.layerIDs });
             if (!feats.length) return;
             e.preventDefault(); // prevent default map zoom
@@ -586,13 +584,20 @@ export class CustomMarker extends Marker {
         if (this.dragging.active) {
             const { lng, lat } = this.map.unproject(event.point);
             const marker = this.data.find(d => d.id === this.dragging.id);
-            if (marker) { marker.lng = lng; marker.lat = lat; this._refreshFeatures(); }
+            if (marker) {
+                this.dragging.position = { lng, lat };
+                Object.assign(marker, this.dragging.position);
+                this._refreshFeatures();
+            }
         }
     }
 
     onRelease(event) {
         if (!this.dragging.id) return;
-        if (this.dragging.active) this._saveToScene();
+        if (this.dragging.active) {
+            const { id, lng, lat } = this.data.find(d => d.id === this.dragging.id) ?? {};
+            if (id) this.commitRecord(FLAG_KEY, id, { lng, lat });
+        }
         this.dragging = { id: null, startPoint: null, active: false };
         this.map.dragPan.enable();
         this.map.getCanvas().style.cursor = this.hovering ? "pointer" : "";
@@ -607,7 +612,7 @@ export class CustomMarker extends Marker {
             if (!marker) return false;
 
             const items = [];
-            if (marker.journalId) {
+            if (marker.journalId && canReadJournal(game.journal.get(marker.journalId))) {
                 items.push({ label: game.i18n.localize("ATLAS.contextMenu.openJournal"), action: () => this._openJournal(marker.journalId) });
             }
             if (game.user.isGM) {

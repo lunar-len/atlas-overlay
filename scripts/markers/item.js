@@ -1,4 +1,4 @@
-import { Marker } from "./marker.js";
+import { Marker, labelAround } from "./marker.js";
 import { showContextMenu, scaleFieldHtml, wireScaleSliders, percentToScale, clampScaleValue } from "../utils.js";
 
 import { MODULE_ID } from "../constants.js";
@@ -83,9 +83,7 @@ export class ItemMarker extends Marker {
             layout: {
                 "text-field": ["get", "label"],
                 "text-size": this._zoomScaledSize(24),
-                "text-anchor": "top", "text-offset": [0, 1],
-                "text-font": ["NotoSans-Medium"],
-                "text-allow-overlap": true, "text-ignore-placement": true
+                "text-font": ["NotoSans-Medium"], ...labelAround(1)
             },
             paint: { "text-color": "#ffffff", "text-halo-color": "#000000", "text-halo-width": 1 }
         });
@@ -95,9 +93,7 @@ export class ItemMarker extends Marker {
             layout: {
                 "text-field": ["get", "label"],
                 "text-size": this._zoomScaledSize(24),
-                "text-anchor": "top", "text-offset": [0, 1],
-                "text-font": ["NotoSans-Medium"],
-                "text-allow-overlap": true, "text-ignore-placement": true
+                "text-font": ["NotoSans-Medium"], ...labelAround(1)
             },
             paint: { "text-color": "#ffffff", "text-halo-color": "#000000", "text-halo-width": 1 }
         });
@@ -133,7 +129,9 @@ export class ItemMarker extends Marker {
         const imageID = this._imageID(id);
         if (this.map.hasImage(imageID)) return;
         const image = await this.map.loadImage(imageURL);
+        if (!this.mapMarkers || !this.ids.has(id)) return;
         const normalized = await this._normalizeImage(image, 64 * this.getSize(id));
+        if (!this.mapMarkers || !this.ids.has(id)) return;
         this.map.addImage(imageID, normalized);
     }
 
@@ -142,7 +140,9 @@ export class ItemMarker extends Marker {
         if (!id || !item) return;
         const imageID = this._imageID(id);
         const image = await this.map.loadImage(this.getImageURL(item));
+        if (!this.mapMarkers || !this.ids.has(id)) return;
         const normalized = await this._normalizeImage(image, 64 * this.getSize(id));
+        if (!this.mapMarkers || !this.ids.has(id)) return;
         if (this.map.hasImage(imageID)) this.map.removeImage(imageID);
         this.map.addImage(imageID, normalized);
     }
@@ -176,6 +176,13 @@ export class ItemMarker extends Marker {
         if (lng == null || lat == null) {
             if (!item) return;
             ({ lng, lat } = this.sceneToLngLat(item.x, item.y));
+        }
+        const currentLabel = this.labels.find(f => f.properties.id === id)
+            ?? this.scalableLabels.find(f => f.properties.id === id);
+        if (item && (currentLabel?.properties.label || null) !== (this.getName(id) || null)) {
+            this._deleteFeature(data);
+            this._createFeature(data);
+            return;
         }
         const f1 = this.features.find(f => f.properties.id === id);
         const f2 = this.scalableFeatures.find(f => f.properties.id === id);
@@ -346,12 +353,12 @@ export class ItemMarker extends Marker {
         const iconScale = item.getFlag(MODULE_ID, "iconScale") ?? 1;
         const labelScale = item.getFlag(MODULE_ID, "labelScale") ?? 1;
         const content = `
-            <form class="globe-dialog-form">
+            <div class="globe-dialog-form">
                 ${scaleFieldHtml({ labelText: game.i18n.localize("ATLAS.dialog.scale.iconScale"), name: "iconScale", value: iconScale })}
                 ${scaleFieldHtml({ labelText: game.i18n.localize("ATLAS.dialog.scale.labelScale"), name: "labelScale", value: labelScale })}
-            </form>
+            </div>
         `;
-        new Dialog({
+        this.mapMarkers.dialogs.open(`scale:${this.type}:${id}`, {
             title: game.i18n.localize("ATLAS.dialog.scale.title"),
             content,
             buttons: {
@@ -373,6 +380,6 @@ export class ItemMarker extends Marker {
             },
             default: "ok",
             render: (html) => wireScaleSliders(html)
-        }).render(true);
+        });
     }
 }

@@ -1,18 +1,55 @@
 import { MapMarkers } from "./markers-on-globe.js";
-import { createMap } from "./map.js";
+import { MapSession, fallbackMessage, isFallback, mapSettings, projection } from "./map.js";
+import { addMapInfo, setCurrentMap, sourceLabel } from "./map-info.js";
+import { LEGACY, AUTO } from "./tiles/providers.js";
 import { addHooks } from "./hooks.js";
 
 import { MODULE_ID } from "./constants.js";
 // ── Settings registration ─────────────────────────────────────────────
 function registerSettings() {
+    // The map path from 0.2.x, read-only. It supplies the default below.
     game.settings.register(MODULE_ID, "mapTilesUrl", {
+        scope: "world", config: false, type: String, default: LEGACY
+    });
+    const oldPath = game.settings.get(MODULE_ID, "mapTilesUrl");
+    game.settings.register(MODULE_ID, "mapLocalFile", {
         name: "ATLAS.settings.mapTilesUrl.name",
         hint: "ATLAS.settings.mapTilesUrl.hint",
         scope: "world",
         config: true,
         type: String,
-        default: `pmtiles:///modules/${MODULE_ID}/lib/pathfinder-wiki-maps/data/golarion.pmtiles`,
+        restricted: true,
+        default: oldPath === LEGACY ? AUTO : oldPath,
         onChange: () => ui.notifications.info(game.i18n.localize("ATLAS.settings.mapTilesUrl.reload"))
+    });
+
+    const reload = () => ui.notifications.info(game.i18n.localize("ATLAS.settings.mapTilesUrl.reload"));
+    game.settings.register(MODULE_ID, "mapSource", {
+        name: "ATLAS.settings.mapSource.name", hint: "ATLAS.settings.mapSource.hint",
+        scope: "world", config: true, restricted: true, type: String,
+        choices: { local: "ATLAS.source.local", proxy: "ATLAS.source.proxy", direct: "ATLAS.source.direct" },
+        default: "local", onChange: reload
+    });
+    game.settings.register(MODULE_ID, "mapProxy", {
+        name: "ATLAS.settings.mapProxy.name", hint: "ATLAS.settings.mapProxy.hint",
+        scope: "world", config: true, restricted: true, type: String,
+        default: "/atlas-map/", onChange: reload
+    });
+
+    game.settings.register(MODULE_ID, "wikiAccess", {
+        name: "ATLAS.settings.wikiAccess.name",
+        hint: "ATLAS.settings.wikiAccess.hint",
+        scope: "world",
+        config: true,
+        restricted: true,
+        type: String,
+        choices: {
+            gm: "ATLAS.settings.wikiAccess.gm",
+            trusted: "ATLAS.settings.wikiAccess.trusted",
+            all: "ATLAS.settings.wikiAccess.all"
+        },
+        default: "trusted",
+        onChange: () => game.modules.get(MODULE_ID)?.mapMarkers?.wiki?.refreshHover()
     });
 
     game.settings.register(MODULE_ID, "pathStyle", {
@@ -33,9 +70,10 @@ function registerSettings() {
 // ── Settings UI: inject a FilePicker button next to the Map Tiles URL field ──
 Hooks.on("renderSettingsConfig", (app, html) => {
     const root = (html instanceof HTMLElement) ? html : html[0];
-    const input = root.querySelector(`input[name="${MODULE_ID}.mapTilesUrl"]`);
+    const input = root.querySelector(`input[name="${MODULE_ID}.mapLocalFile"]`);
     if (!input || input.dataset.atlasFpWired) return;
     input.dataset.atlasFpWired = "1";
+    addMapInfo(root);
 
     const btn = document.createElement("button");
     btn.type = "button";
@@ -47,12 +85,12 @@ Hooks.on("renderSettingsConfig", (app, html) => {
         const FP = foundry.applications?.apps?.FilePicker?.implementation
             ?? foundry.applications?.apps?.FilePicker
             ?? globalThis.FilePicker;
-        const raw = (input.value || "").replace(/^pmtiles:\/+/, "");
+        const raw = input.value.trim() === AUTO ? "" : input.value.replace(/^pmtiles:\/+/, "");
         new FP({
             type: "any",
-            current: raw || `modules/${MODULE_ID}/lib/pathfinder-wiki-maps/data/`,
+            current: /^https?:/.test(raw) ? "" : raw,
             callback: (path) => {
-                input.value = `pmtiles:///${path.replace(/^\/+/, "")}`;
+                input.value = /^https?:/.test(path) ? path : `pmtiles:///${path.replace(/^\/+/, "")}`;
                 input.dispatchEvent(new Event("change", { bubbles: true }));
             }
         }).browse();
@@ -67,10 +105,8 @@ Hooks.on("renderSettingsConfig", (app, html) => {
 });
 
 // ── Foundry hooks ─────────────────────────────────────────────────────
-Hooks.once("ready", () => {
-    registerSettings();
-    addHooks();
-});
+Hooks.once("init", registerSettings);
+Hooks.once("ready", addHooks);
 
 Hooks.on("getSceneControlButtons", (controls) => {
     if (!canvas?.scene?.getFlag(MODULE_ID, "enabled")) return;
@@ -139,34 +175,49 @@ Hooks.on("getSceneControlButtons", (controls) => {
     else controls["globe-map"] = group;
 });
 
-Hooks.on("canvasTearDown", () => {
-    const mod = game.modules.get(MODULE_ID);
-    mod.mapMarkers?.destroy();
-    mod.mapMarkers = null;
-
+let session;
+function closeSession() {
+    session?.close();
+    session = null;
+    game.modules.get(MODULE_ID).mapMarkers = null;
     document.getElementById("maplibre-container")?.remove();
     document.getElementById("globe-context-menu")?.remove();
+    setCurrentMap(null);
+}
 
+Hooks.on("canvasTearDown", () => {
+    closeSession();
     ui.controls.render();
 });
 
 Hooks.on("canvasReady", (canvas) => {
     if (!canvas.scene.getFlag(MODULE_ID, "enabled")) return;
-
+    closeSession();
+    const scene = canvas.scene;
     const mod = game.modules.get(MODULE_ID);
-
-    // Map container
     const container = document.createElement("div");
     container.id = "maplibre-container";
-    document.body.appendChild(container);
-
-    const [map, projection] = createMap();
-
-    Hooks.once(`${MODULE_ID}.style.load`, (_map) => {
-        mod.mapMarkers?.destroy();
-        mod.mapMarkers = new MapMarkers(_map, canvas.scene, projection);
+    document.body.append(container);
+    const settings = mapSettings();
+    session = new MapSession(container, settings, (map, lookup, view) => {
+        mod.mapMarkers = new MapMarkers(map, scene, projection, lookup, view);
         ui.controls.render();
+        return mod.mapMarkers;
+    }, (state, type, prepared) => {
+        const { version, maxZoom } = prepared ?? {};
+        setCurrentMap({ state, type, version, maxZoom, settings });
+        if (state === "pending") return ui.notifications.warn(game.i18n.localize("ATLAS.source.pending"));
+        if (state !== "ready") mod.mapMarkers = null;
+        if (state === "failed") {
+            container.remove();
+            ui.notifications.error(game.i18n.localize("ATLAS.notification.mapLoadError"));
+            ui.controls.render();
+            return;
+        }
+        if (state === "ready" && isFallback(type, settings))
+            ui.notifications.warn(game.i18n.format(fallbackMessage(type, game.user.isGM), { source: sourceLabel(type) }));
     });
+    session.start();
 });
 
 Hooks.on("renderSceneConfig", (app, html) => {

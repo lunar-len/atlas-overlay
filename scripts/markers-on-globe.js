@@ -1,14 +1,20 @@
+import { SceneDialogs } from "./dialogs.js";
 import * as Marker from "./markers/index.js";
 
+// Below this zoom the map itself draws no cities, only names of large regions.
+const MIN_ZOOM = 2;
+
 export class MapMarkers {
-    constructor(map, scene, projection) {
+    constructor(map, scene, projection, lookup, view) {
+        this.lookup = lookup;
         this.map = map;
         this.scene = scene;
         this.projection = projection;
-        this.is2D = false;
+        this.is2D = view?.is2D ?? false;
         this.hooks = new Set();
         this._moveRAF = null;
         this._pendingMove = null;
+        this.isFar = false;
 
         // The globe HTML overlay covers the whole viewport, but Foundry's PIXI
         // canvas underneath still receives pointer events — so e.g. shift+click
@@ -24,22 +30,26 @@ export class MapMarkers {
         // Order matters for event dispatch — first marker whose onContextMenu returns true wins.
         // Path must come before Custom: CustomMarker's RMB falls through to a "create marker"
         // dialog on empty space, which would otherwise eat all right-clicks on paths.
+        this.dialogs = new SceneDialogs();
+        this.wiki = new Marker.Wiki(this);
         this.markers = [
             new Marker.Token(this),
             new Marker.Note(this),
             new Marker.Ping(this),
-            new Marker.Wiki(this),
             new Marker.Path(this),
             new Marker.Custom(this),
+            this.wiki,
         ];
 
         this._addMapListeners();
         this._addFoundryHooks();
-        this._setInitialView();
+        if (!view) this._setInitialView();
+        this._updateVisibility();
         this._loadPersisted();
     }
 
     destroy() {
+        this.dialogs.closeAll();
         if (this._moveRAF != null) { cancelAnimationFrame(this._moveRAF); this._moveRAF = null; }
         if (this._foundryCanvasEl) {
             this._foundryCanvasEl.style.pointerEvents = this._foundryCanvasOriginalPE ?? "";
@@ -78,6 +88,20 @@ export class MapMarkers {
     toggleProjection() {
         this.is2D = !this.is2D;
         this.map.setProjection({ type: this.is2D ? "mercator" : this.projection });
+        this._updateVisibility();
+    }
+
+    // Zoomed far out, icons and labels keep their size and would cover the planet.
+    // Hidden layers do not react to the mouse either.
+    _updateVisibility() {
+        // On the globe, MapLibre lowers the zoom towards the poles to keep the
+        // planet the same size. Use the size, so that panning hides nothing.
+        const shrink = this.is2D ? 1 : Math.cos(this.map.getCenter().lat * Math.PI / 180);
+        const isFar = this.map.getZoom() - Math.log2(shrink) < MIN_ZOOM;
+        if (isFar === this.isFar) return;
+        this.isFar = isFar;
+        for (const id of this.markers.flatMap(m => m.sceneLayerIDs))
+            if (this.map.getLayer(id)) this.map.setLayoutProperty(id, "visibility", isFar ? "none" : "visible");
     }
 
     togglePathDraw() {
@@ -107,6 +131,7 @@ export class MapMarkers {
 
     // ── Map listeners ─────────────────────────────────────────────────
     _addMapListeners() {
+        this.map.on("move", () => this._updateVisibility());
         this.map.on("click", (e) => this._onMapClick(e));
         this.map.on("mousemove", (e) => this._onMouseMove(e));
         this.map.on("mousedown", (e) => this._onMouseDown(e));
@@ -124,10 +149,11 @@ export class MapMarkers {
             if (m.consumesClicks?.()) { m.onConsumedClick?.(event); return; }
         }
         const grouped = this._featuresAt(event.point);
+        if (this.wiki.handleClick(event, this._collectFor(this.wiki, grouped))) return;
         for (const m of this.markers) {
-            const feats = this._collectFor(m, grouped);
-            if (feats.length) feats.forEach(f => m.onClick?.(event, f.properties));
-            else m.onClick?.(event);
+            // A document can be hit twice via its icon and its label.
+            const first = this._collectFor(m, grouped)[0];
+            if (first) m.onClick(event, first.properties);
         }
     }
 
@@ -158,25 +184,27 @@ export class MapMarkers {
 
     _onMouseDown(event) {
         this._flushMove();
+        if (this.isPathDrawing || event.originalEvent?.button !== 0) return;
         const grouped = this._featuresAt(event.point);
-        for (const m of this.markers) {
-            const feats = this._collectFor(m, grouped);
-            if (feats.length) feats.forEach(f => m.onGrab?.(event, f.properties));
-            else m.onGrab?.(event);
+        // Only one object can own a drag. Prefer the visible, topmost layer.
+        for (const m of [...this.markers].reverse()) {
+            const first = this._collectFor(m, grouped)[0];
+            if (!first) continue;
+            m.onGrab(event, first.properties);
+            if (m.dragging?.id || m instanceof Marker.Custom) break;
         }
     }
 
     _onMouseUp(event) {
         this._flushMove();
-        const grouped = this._featuresAt(event.point);
+        if (this.isPathDrawing) return;
         for (const m of this.markers) {
-            const feats = this._collectFor(m, grouped);
-            if (feats.length) feats.forEach(f => m.onRelease?.(event, f.properties));
-            else m.onRelease?.(event);
+            if (m.dragging?.id) m.onRelease(event);
         }
     }
 
     _onMouseLeave(event) {
+        this._pendingMove = null;
         for (const m of this.markers) m.onLeaveMap?.(event);
     }
 
@@ -197,6 +225,7 @@ export class MapMarkers {
     // ── Feature query ─────────────────────────────────────────────────
     _featuresAt(point, layers) {
         if (!layers) layers = this.markers.flatMap(m => m.layerIDs ?? []).filter(Boolean);
+        layers = layers.filter(id => this.map.getLayer(id));
         const raw = this.map.queryRenderedFeatures(point, { layers });
         const grouped = Object.fromEntries(layers.map(id => [id, []]));
         for (const f of raw) if (grouped[f.layer.id]) grouped[f.layer.id].push(f);
@@ -227,8 +256,8 @@ export class MapMarkers {
     async _loadPersisted() {
         const custom = this.markers.find(m => m instanceof Marker.Custom);
         const path = this.markers.find(m => m instanceof Marker.Path);
-        await custom?.loadFromScene?.();
         path?.loadFromScene?.();
+        await custom?.loadFromScene?.();
     }
 
     // ── Exposed API ───────────────────────────────────────────────────

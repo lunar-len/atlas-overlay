@@ -90,17 +90,15 @@ export function safeColor(c, fallback = "#000000") {
     return /^#[0-9a-fA-F]{3,8}$/.test(c ?? "") ? c : fallback;
 }
 
-/**
- * Confirmation dialog for a destructive action, defaulting to "no".
- * @param {string} name  Human-readable name of the thing being deleted.
- * @returns {Promise<boolean>}
- */
-export function confirmDelete(name) {
-    return Dialog.confirm({
-        title: game.i18n.localize("ATLAS.dialog.confirmDelete.title"),
-        content: `<p>${game.i18n.format("ATLAS.dialog.confirmDelete.body", { name })}</p>`,
-        defaultYes: false
-    });
+// Compare with the values as rendered, including HTML defaults and rounding.
+// Untouched fields should retain any newer changes received via updateScene.
+export function changedFields(initial, current) {
+    return Object.fromEntries(Object.entries(current).filter(([key, value]) => initial[key] !== value));
+}
+
+export function confirmDelete(dialogs, key, name) {
+    return dialogs.confirm("delete:" + key, game.i18n.localize("ATLAS.dialog.confirmDelete.title"),
+        `<p>${game.i18n.format("ATLAS.dialog.confirmDelete.body", { name: escapeHtml(name) })}</p>`);
 }
 
 /**
@@ -150,4 +148,20 @@ export function showContextMenu(nativeEvent, items) {
             if (e.key === "Escape") menu.remove();
         }, { once: true });
     }, 0);
+}
+
+export function canReadJournal(entry) {
+    return !!entry && (game.user.isGM || !!entry.testUserPermission(game.user, "LIMITED"));
+}
+
+export function openJournal(entry) {
+    if (!canReadJournal(entry)) {
+        ui.notifications.warn(game.i18n.localize("ATLAS.notification.journalUnavailable"));
+        return;
+    }
+    const sheet = entry.sheet;
+    if (sheet?.rendered) {
+        if (sheet.minimized) sheet.maximize?.();
+        sheet.bringToFront?.();
+    } else sheet?.render(true);
 }

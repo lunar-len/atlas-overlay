@@ -316,3 +316,7 @@
     padding: 0;
     cursor: pointer;
 }
+
+/* ── Settings: the map in use ─────────────────────────────────────── */
+.atlas-map-info .form-fields { justify-content: flex-start; }
+.atlas-map-name { overflow-wrap: anywhere; }
