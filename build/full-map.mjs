@@ -15,7 +15,8 @@ const source = name => fileURLToPath(new URL("../map-module/" + name, import.met
 const { signal } = new AbortController();
 const STEP = 8 * 1024 * 1024;
 
-const build = await (await timedFetch(wiki + "latest.json", { signal, cache: "no-store" })).json();
+// The CDN of the Wiki can serve this file for hours after a new build, a query skips it.
+const build = await (await timedFetch(`${wiki}latest.json?${Date.now()}`, { signal })).json();
 if (!/^\d{10}$/.test(String(build))) throw Error("Invalid map build identifier");
 const base = wiki + build + "/";
 const get = async file => Buffer.from(await (await timedFetch(base + file, { signal })).arrayBuffer());
@@ -37,7 +38,9 @@ for (let i = 0; i < 10; i++) {
 }
 // Letters for the names on the map, plus Latin, Greek, Cyrillic and punctuation
 // for the names of markers and paths.
-const names = JSON.parse(await get("search.json")).flatMap(group => group.entries.map(entry => entry.label));
+const search = await get("search.json");
+save("search.json", search);
+const names = JSON.parse(search).flatMap(group => group.entries.map(entry => entry.label));
 const ranges = new Set([0, 1, 2, 3, 4, 5, 6, 7, 32, ...names.flatMap(name => [...name].map(c => c.codePointAt(0) >> 8))]);
 for (const font of new Set(layers.flatMap(layer => layer.layout?.["text-font"] ?? [])))
     for (const range of ranges) {

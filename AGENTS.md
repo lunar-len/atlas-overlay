@@ -11,6 +11,7 @@ In the maintainer's local copy, read `../../../HANDOFF.md` for work in progress 
 | `npm test` | Required before every commit. Node 22. Needs no `npm install` |
 | `python tests/preview.py` | Serves a browser preview with a simulated scene. The README lists the source and fixture options |
 | `python build/package.py` | Builds the ZIPs in `dist/` and overwrites those with the same version. `--map` adds the full map module from `dist/map/` |
+| `node build/check-release.mjs <tag> [--attached \| --latest]` | Follows the links that Foundry uses to install the published modules |
 | `node build/full-map.mjs` | Copies the current Wiki map (710 MB) into `dist/map/` and checks every tile. Run it only for a new map, not as a test |
 | `node build/vendor-maplibre.mjs` | Downloads MapLibre 6 into `lib/maplibre-6/`, which is not in git |
 | `node --check <file>` | Syntax check. There is no linter or bundler |
@@ -84,12 +85,16 @@ Check Foundry APIs against the documentation for both versions: <https://foundry
 - Only one agent writes in a working copy. For parallel work use `git worktree`. The full map archive, `lib/maplibre-6` and `node_modules` are not in git and will be missing there, but the tests do not need them.
 - Push, open pull requests, merge, tag and publish only when the maintainer asks.
 
-A version bump touches `module.json`, `package.json`, `package-lock.json`, the version notes in `README.md` and `server/README.md`, and `CHANGELOG.md`.
+A version bump touches `module.json`, `package.json`, `package-lock.json`, `server/README.md` and `CHANGELOG.md`.
 
-Publishing a GitHub release runs `.github/workflows/release.yml`. It runs the tests, bundles MapLibre 6, builds the ZIPs with `build/package.py`, and attaches `module.json`, `module.zip` and the server ZIP. Two things are easy to miss:
+Publishing a GitHub release runs `.github/workflows/release.yml` as it is in the tagged commit. It runs the tests, bundles MapLibre 6, builds the ZIPs with `build/package.py`, and attaches `module.zip`, the server ZIP and `module.json`. The full map is not in git and is uploaded by hand to a release of its own with the tag `map`. The manifest URL of the module follows the latest release, so only a finished code release may be marked as latest. The order:
 
-- `build/package.py` packs a fixed list of files. A new file outside `scripts/`, `styles/` and the fonts folder ships only after you add it there.
-- The full map is not in git, so the workflow cannot build it. It lives in a release of its own with the tag `map`, which must exist before the first code release that recommends it. Upload `dist/atlas-overlay-map.json` as is and `dist/atlas-overlay-map-<version>.zip` as `atlas-overlay-map.zip`. Create that release with `--latest=false`, because the module's manifest URL follows the latest release. For a new map, run `node build/full-map.mjs` and `python build/package.py --map` and replace both files in the same release. The version is the date of the Wiki build.
+1. Merge the release branch into `main`. A tag on an older commit would run the older workflow.
+2. For a new map, run `node build/full-map.mjs` and `python build/package.py --map`, check the map in Foundry and upload both files. The version is the date of the Wiki build. The first time: `gh release create map dist/atlas-overlay-map.zip dist/atlas-overlay-map.json --target main --latest=false --title "Golarion Map" --notes "…"`. Later: `gh release upload map dist/atlas-overlay-map.zip dist/atlas-overlay-map.json --clobber`.
+3. `gh release create v0.3.0 --target main --latest=false --title v0.3.0 --notes-file <file>` and wait for the workflow. It fails if the tag does not match `module.json` or the map module is missing.
+4. `gh release edit v0.3.0 --latest`, then `node build/check-release.mjs v0.3.0 --latest`. Install both modules in Foundry from the manifest URL.
+
+`build/package.py` packs a fixed list of files. A new file outside `scripts/`, `styles/` and the fonts folder ships only after you add it there.
 
 ## Licensing
 

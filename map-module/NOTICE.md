@@ -8,8 +8,9 @@ by the PathfinderWiki mapping project and its contributors.
   (CC BY-NC-SA 4.0). The full text is in `LICENSE.txt`. You may share this copy
   free of charge, under the same license and with this notice.
 - Changes: the map archive is joined into one file. Its data, the style, the
-  icons and the article links are the files of the Wiki build named in
-  `module.json`. The fonts include only the characters that Atlas Overlay needs.
+  icons, the article links and the list of names (`search.json`) are the files of
+  the Wiki build named in `module.json`. The fonts include only the characters
+  that Atlas Overlay needs.
 
 The mapping project builds on GIS data first compiled by
 [John Mechalas](https://www.dungeonetics.com/golarion-geography/index.html) and

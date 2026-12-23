@@ -1,3 +1,11 @@
+# Builds the module and attaches it to a published release, for example v0.3.0.
+#
+# The manifest of the module follows the latest release. Publish the release
+# without marking it as latest and mark it when this workflow is green, so that
+# Foundry never sees a release without files. AGENTS.md has the full order.
+#
+# The full map module is too large for git. It is built with build/full-map.mjs
+# and uploaded by hand to a release of its own with the tag "map".
 name: Release
 
 on:
@@ -6,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to update
+        description: Existing release tag to update, for example v0.3.0
         required: true
         type: string
 
@@ -15,30 +23,29 @@ permissions:
 
 jobs:
   build:
-    # The "map" release holds the full map module and is uploaded by hand.
     if: inputs.tag || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          ref: refs/tags/${{ inputs.tag || github.event.release.tag_name }}
-      - uses: actions/setup-node@v4
+          ref: refs/tags/${{ env.TAG }}
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
+      - name: Check the version and the published map module
+        run: node build/check-release.mjs "$TAG"
       - run: npm test
-      - name: Bundle pinned renderer and lightweight map
+      - name: Bundle MapLibre 6 and build the ZIPs
         run: |
           node build/vendor-maplibre.mjs
           python3 build/package.py --require-renderer
           cp dist/atlas-overlay-[0-9]*.zip module.zip
-      - name: Attach assets to the release
-        uses: ncipollo/release-action@v1
-        with:
-          allowUpdates: true
-          omitNameDuringUpdate: true
-          omitBodyDuringUpdate: true
-          omitPrereleaseDuringUpdate: true
-          artifactErrorsFailBuild: true
-          tag: ${{ inputs.tag || github.event.release.tag_name }}
-          token: ${{ secrets.GITHUB_TOKEN }}
-          artifacts: 'module.json,module.zip,dist/atlas-overlay-server-*.zip'
+      - name: Attach the files, the manifest last
+        run: |
+          gh release upload "$TAG" module.zip dist/atlas-overlay-server-*.zip --clobber
+          gh release upload "$TAG" module.json --clobber
+      - name: Check the attached files
+        run: node build/check-release.mjs "$TAG" --attached

@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { deflateRawSync, gzipSync } from "node:zlib";
 import { PMTiles } from "../lib/pmtiles/pmtiles-bundle.js";
+import { checkRelease } from "../build/check-release.mjs";
 import { verifyArchive } from "../build/pmtiles.mjs";
 import { SplitArchive, readRange } from "../scripts/tiles/archive.js";
 
@@ -470,8 +471,9 @@ test("the full map builder copies one Wiki build unchanged and resumes a broken 
     const dir = mkdtempSync(join(tmpdir(), "atlas-map-")), out = join(dir, "map");
     const { id, archive, files } = wikiBuild(), ranges = [];
     const server = createServer((request, response) => {
-        const name = decodeURIComponent(request.url).slice(1).replace(id + "/", "");
-        const body = name === "latest.json" ? String(id) : name.startsWith("fonts/") ? name : files[name];
+        const name = decodeURIComponent(request.url).slice(1).replace(id + "/", "").replace(/^latest\.json\?\d+$/, "latest");
+        // Without a query the CDN of the Wiki may still name an older build.
+        const body = name === "latest" ? String(id) : name === "latest.json" ? String(id - 9999) : name.startsWith("fonts/") ? name : files[name];
         if (body === undefined) return response.writeHead(404).end();
         const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? "");
         if (!range) return response.end(body);
@@ -486,7 +488,7 @@ test("the full map builder copies one Wiki build unchanged and resumes a broken 
     try {
         await build();
         assert.deepEqual(read("golarion.pmtiles"), archive);
-        for (const file of Object.keys(files).filter(f => /^(style|sprites|extra)/.test(f))) assert.equal(String(read(file)), files[file]);
+        for (const file of Object.keys(files).filter(f => /^(style|search|sprites|extra)/.test(f))) assert.equal(String(read(file)), files[file]);
         // Names on the map and names typed by the GM: Latin, Cyrillic, dashes, one Chinese character.
         for (const range of ["0-255", "256-511", "1024-1279", "8192-8447", "23552-23807"])
             assert.ok(existsSync(join(out, "fonts/NotoSans-Medium", range + ".pbf")), range);
@@ -546,4 +548,34 @@ test("the proxy examples start without DNS and serve a Foundry on another addres
     // Two values of this header would make the browser refuse the answer.
     assert.match(nginx, /proxy_hide_header Access-Control-Allow-Origin;/);
     assert.match(caddy, /header_down -Access-Control-Allow-Origin/);
+});
+
+test("the release check follows the links that Foundry uses", async () => {
+    const read = file => JSON.parse(readFileSync(new URL("../" + file, import.meta.url), "utf8"));
+    const main = read("module.json"), map = { ...read("map-module/module.json"), version: "2026.12.22" };
+    const [link] = main.relationships.recommends, tag = "v" + main.version;
+    assert.equal(link.id, map.id);
+    assert.equal(link.manifest, map.manifest);
+    const attached = name => `https://github.com/lunar-len/atlas-overlay/releases/download/${tag}/${name}`;
+    const saved = globalThis.fetch, files = new Map();
+    globalThis.fetch = async (url, options) => !files.has(url) ? new Response(null, { status: 404 })
+        : options?.method === "HEAD" ? new Response(null, { headers: { "content-length": files.get(url) } })
+            : Response.json(files.get(url));
+    try {
+        await assert.rejects(checkRelease(main, "v0.2.2"), /does not match/);
+        await assert.rejects(checkRelease(main, tag), /404 for .*atlas-overlay-map\.json/);
+        files.set(map.manifest, map);
+        await assert.rejects(checkRelease(main, tag), /404 for .*atlas-overlay-map\.zip/);
+        files.set(map.download, 211);
+        assert.deepEqual((await checkRelease(main, tag)).map(m => m.id), [map.id]);
+        assert.equal((await checkRelease(main, "v." + main.version)).length, 1);
+
+        files.set(main.manifest, { ...main, version: "0.2.2" }).set(main.download, 169);
+        await assert.rejects(checkRelease(main, tag, "--latest"), /0\.2\.2 instead of/);
+        await assert.rejects(checkRelease(main, tag, "--attached"), /404/);
+        files.set(attached("module.json"), main).set(attached("module.zip"), 10);
+        assert.deepEqual((await checkRelease(main, tag, "--attached")).map(m => m.size), [211, 10]);
+        files.set(main.manifest, main).set(main.download, 0);
+        await assert.rejects(checkRelease(main, tag, "--latest"), /Empty file/);
+    } finally { globalThis.fetch = saved; }
 });

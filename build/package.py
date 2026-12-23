@@ -26,8 +26,8 @@ def validate_map(path, tile_type, zooms, minimum):
         raise ValueError(f"Truncated or unexpected data in {path.name}")
 
 
-def bundle(prefix, files, version=version, packed=(".pmtiles",)):
-    output = dist / f"{prefix}-{version}.zip"
+def bundle(name, files, packed=(".pmtiles",)):
+    output = dist / name
     with ZipFile(output, "w", ZIP_DEFLATED, compresslevel=9) as archive:
         for name, path in sorted(files.items()):
             compression = ZIP_STORED if path.suffix in packed else ZIP_DEFLATED
@@ -66,9 +66,9 @@ def main():
         files.update({p.relative_to(root).as_posix(): p for p in root.glob(pattern)})
     if [n for n in files if n.endswith(".pmtiles")] != [data + "overview.pmtiles"]:
         raise ValueError("Only the overview may ship in the module")
-    if bundle("atlas-overlay", files).stat().st_size > 15_000_000:
+    if bundle(f"atlas-overlay-{version}.zip", files).stat().st_size > 15_000_000:
         raise ValueError("Module exceeds size budget")
-    bundle("atlas-overlay-server", {name: root / "server" / name for name in
+    bundle(f"atlas-overlay-server-{version}.zip", {name: root / "server" / name for name in
            ["README.md", "atlas-nginx.conf", "atlas-caddy.conf", "check-map.mjs"]})
     if args.map:
         folder = dist / "map"
@@ -77,13 +77,14 @@ def main():
         validate_map(folder / "golarion.pmtiles", 6, range(12, 27), 100_000_000)
         info = json.loads((folder / "module.json").read_text(encoding="utf-8"))
         files = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*") if p.is_file() and p.suffix != ".part"}
-        missing = {"LICENSE.txt", "NOTICE.md", "style.json", "sprites/sprites.json", "sprites/sprites.png",
+        missing = {"LICENSE.txt", "NOTICE.md", "style.json", "search.json", "sprites/sprites.json", "sprites/sprites.png",
                    *(f"extra/{i}.json" for i in range(10))} - set(files)
         if missing or not any(name.startswith("fonts/") for name in files):
             raise ValueError(f"Incomplete map folder: {sorted(missing) or 'fonts'}")
         # Neighboring tiles are alike, so the ZIP shrinks the archive once more.
-        bundle(info["id"], files, info["version"], packed=())
-        shutil.copyfile(folder / "module.json", dist / f"{info['id']}.json")
+        # Both files are uploaded under the names that the manifest links to.
+        bundle(info["download"].rpartition("/")[2], files, packed=())
+        shutil.copyfile(folder / "module.json", dist / info["manifest"].rpartition("/")[2])
 
 
 if __name__ == "__main__":
