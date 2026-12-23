@@ -11,21 +11,24 @@ PathfinderWiki instead, or supply their own file.
 > **Updating from 0.2.x?** Back up your world first. The map is now a module of
 > its own: accept it when Foundry offers it during the update.
 >
-> **Foundry 13:** Atlas Overlay 0.3.0 needs Foundry 14. Foundry 13 refuses the
+> **Foundry 13:** Atlas Overlay 0.3 needs Foundry 14. Foundry 13 refuses the
 > update and keeps 0.2.2, see [Foundry 13](#foundry-13).
 
 ---
 
 ## Features
 
-- **3D globe / 2D mercator toggle** — switch projection from the toolbar.
+- **3D globe / 2D mercator toggle** — switch projection from the toolbar. On a
+  small globe one name, Golarion, replaces the names on the map, which would
+  cover it.
 - **Per-scene activation** — enable the overlay only on scenes you choose.
 - **Custom markers** with FilePicker-selected images, per-marker text color,
   outline, toggleable labels. Drag to reposition (GM), double-click to open
   a linked Journal Entry.
 - **Measured paths** — click to lay waypoints, double-click / Enter to finish,
   Escape / right-click to cancel. Edit line color, label color, halo, and
-  show/hide name and distance independently.
+  show/hide name and distance independently. **Module Settings → Atlas Overlay →
+  Distance Units** shows lengths in kilometers (default) or miles for the world.
 - **Pings** — long-press the globe (500 ms) to ping for the entire table;
   Alt = alert ping, Shift = pull camera (GM).
 - **Manager dialogs** — list, pan to, edit, or delete every marker / path
@@ -48,6 +51,8 @@ PathfinderWiki instead, or supply their own file.
   move, update, delete). Clicking a mirrored note opens the linked Journal
   Entry if the user has at least Limited permission on it. Pins without a
   journal are visible to everyone.
+- **English and Russian interface** — follows the language of Foundry. The names
+  on the map are English.
 
 ---
 

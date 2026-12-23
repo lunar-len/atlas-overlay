@@ -1,4 +1,4 @@
-# Atlas Overlay 0.3.0 • подключение PathfinderWiki
+# Atlas Overlay 0.3.1 • подключение PathfinderWiki
 
 Настраивать сервер не обязательно. По умолчанию Atlas берёт карту из модуля **Atlas Overlay: Golarion Map**, который Foundry предлагает поставить вместе с основным. Прокси нужен, только если ты хочешь всегда видеть самую свежую карту PathfinderWiki.
 

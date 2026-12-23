@@ -10,10 +10,10 @@ In the maintainer's local copy, read `../../../HANDOFF.md` for work in progress 
 |---|---|
 | `npm test` | Required before every commit. Node 22. Needs no `npm install` |
 | `python tests/preview.py` | Serves a browser preview with a simulated scene. The README lists the source and fixture options |
-| `python build/package.py` | Builds the ZIPs in `dist/` and overwrites those with the same version. `--map` adds both map modules from `dist/map-standard/` and `dist/map/` |
+| `python build/package.py` | Builds the ZIPs in `dist/` and overwrites those with the same version. `--map` adds the three map modules from `dist/map-standard/`, `dist/map-light/` and `dist/map/`, `--map light` only that one |
 | `node build/check-release.mjs <tag> [--attached \| --latest]` | Follows the links that Foundry uses to install the published modules |
 | `node build/full-map.mjs` | Copies the current Wiki map (710 MB) into `dist/map/` and checks every tile. Run it only for a new map, not as a test |
-| `node build/standard-map.mjs` | Makes the standard map in `dist/map-standard/` from `dist/map/`. Takes a minute and downloads nothing |
+| `node build/smaller-map.mjs <standard \| light>` | Makes a smaller map in `dist/map-standard/` or `dist/map-light/` from `dist/map/`. Takes up to five minutes and downloads nothing |
 | `node build/vendor-maplibre.mjs` | Downloads MapLibre 6 into `lib/maplibre-6/`, which is not in git |
 | `node --check <file>` | Syntax check. There is no linter or bundler |
 | `npm ci` | Only for updating vendored libraries. Its `postinstall` rewrites files in `lib/`, so check `git status lib/` afterwards |
@@ -24,20 +24,22 @@ Do not run `npm run link`. It is interactive and can delete an existing `modules
 
 The browser loads `scripts/` as native ES modules, so relative imports need the `.js` extension and edits need no build.
 
-There are two renderers. MapLibre 5 in `lib/maplibre-gl` is a global script and draws MVT maps, such as the bundled overview. MapLibre 6 is an ES module and draws MLT maps: the two Golarion Map modules and the online sources. Without `lib/maplibre-6`, the module downloads it from npm on first use and verifies its hash.
+There are two renderers. MapLibre 5 in `lib/maplibre-gl` is a global script and draws MVT maps, such as the bundled overview. MapLibre 6 is an ES module and draws MLT maps: the Golarion Map modules and the online sources. Without `lib/maplibre-6`, the module downloads it from npm on first use and verifies its hash.
 
 | Path | Role |
 |---|---|
 | `scripts/module.js` | Entry point: settings, scene controls, `canvasReady` and `canvasTearDown` |
 | `scripts/map.js` | `MapSession`: one map per open scene, with fallback from one source to the next |
 | `scripts/map-info.js` | The **Current Map** row in the module settings |
+| `scripts/map-picker.js` | The **Golarion Map** list in the module settings. It fills in the fields of `mapSource` and `mapLocalFile` and hides them |
+| `scripts/planet-label.js` | The single name over a small globe |
 | `scripts/tiles/` | Map sources, split MLT archives, browser cache, MapLibre 6 loader |
 | `scripts/markers-on-globe.js` | `MapMarkers`: owns the markers, dispatches map events, converts coordinates |
 | `scripts/markers/` | One class per kind of object. `marker.js` is the base class, `item.js` the base for tokens and notes |
 | `scripts/dialogs.js` | `SceneDialogs`: one window per key, closed with the scene |
 | `scripts/utils.js` | Escaping, colors, scale fields, context menu, journal access |
 | `lib/` | Vendored or generated code. Do not edit by hand, except `lib/turf/turf-entry.js` |
-| `map-module/` | Manifests, license and notice of the two data modules: `atlas-overlay-map-standard`, which the main manifest recommends, and the optional `atlas-overlay-map` with the full map, which only the README links to. The build scripts fill in the version |
+| `map-module/` | Manifests, license and notice of the data modules: `atlas-overlay-map-standard`, which the main manifest recommends, and the optional `atlas-overlay-map-light` and `atlas-overlay-map` (full), which the settings and the README link to. Foundry ticks every recommended module that is missing, so recommend only one. The build scripts fill in the version |
 | `build/` | Packaging and map tools |
 | `server/` | Nginx and Caddy proxy examples and a connectivity check, shipped as a separate ZIP |
 | `tests/` | Automated tests with stand-ins for Foundry and MapLibre, plus the browser preview |
@@ -52,7 +54,7 @@ Existing scenes must keep working. Ask the maintainer before changing a shape be
 | Scene flag | `custom-markers` | Array of records with `id`, `lng`, `lat` and style fields |
 | Scene flag | `paths` | Array of records with `id`, `points`, `totalDistance` in kilometers and style fields |
 | Token and Note flags | `iconScale`, `labelScale` | Multiplier from 0.01 to 2 |
-| World settings | `mapSource`, `mapProxy`, `mapLocalFile`, `wikiAccess`, `pathStyle` | See `scripts/module.js` |
+| World settings | `mapSource`, `mapProxy`, `mapLocalFile`, `wikiAccess`, `pathStyle`, `distanceUnits` | See `scripts/module.js` |
 | Hidden world setting | `mapTilesUrl` | Map path from 0.2.x. Read-only, supplies the defaults for the new settings. The old bundled path is replaced by `auto`, which stands for the best installed map (`MAPS` in `scripts/tiles/providers.js`) |
 
 Scene flags and world settings reach every connected client. Hiding something in the interface does not keep it secret from players.
@@ -67,7 +69,7 @@ Scene flags and world settings reach every connected client. Hiding something in
 - **Event order.** The order of `MapMarkers.markers` is the right-click priority. `Path` stays before `Custom`, which treats a click on empty space as "create a marker".
 - **MapLibre.** Keep SDF and raster icons in separate symbol layers. Use `["zoom"]` only as the direct input of a top-level `interpolate` or `step`.
 - **Map sources.** Pass the session's `signal` to every request. A source that fails must leave no second map and no Foundry hooks behind. Take the style, fonts, sprites and tiles from the same map build.
-- **Text.** Put interface strings in `languages/en.json` under `ATLAS.*`.
+- **Text.** Put interface strings in `languages/en.json` under `ATLAS.*` and translate them in `languages/ru.json`. A test compares the keys.
 
 To add a kind of object, extend `Marker`, export it from `scripts/markers/index.js`, and place it in the `MapMarkers.markers` list with the event order in mind.
 
@@ -78,7 +80,7 @@ To add a kind of object, extend `Marker`, export it from `scripts/markers/index.
 3. Neither check runs Foundry. For anything visible, give the maintainer a short list to check in Foundry 14, as GM and as a player in a separate session. "Development checks" in the README is the starting point.
 4. Report the commands you ran, how many tests passed and failed, and what remains unchecked.
 
-Check Foundry APIs against the documentation: <https://foundryvtt.com/api/v14/>. Both manifests require Foundry 14 since 0.3.0, and 0.2.2 is the last version for Foundry 13. Some code still handles 13. Do not extend it, and remove it only as a task of its own.
+Check Foundry APIs against the documentation: <https://foundryvtt.com/api/v14/>. All manifests require Foundry 14 since 0.3.0, and 0.2.2 is the last version for Foundry 13. Some code still handles 13. Do not extend it, and remove it only as a task of its own.
 
 ## Git and releases
 
@@ -92,9 +94,9 @@ A version bump touches `module.json`, `package.json`, `package-lock.json`, `serv
 A pull request runs `.github/workflows/test.yml`: the tests and a trial build. Publishing a GitHub release runs `.github/workflows/release.yml` as it is in the tagged commit. It runs the tests, bundles MapLibre 6, builds the ZIPs with `build/package.py`, and attaches `module.zip`, the server ZIP and `module.json`. The maps are not in git and are uploaded by hand to a release of its own with the tag `map`. The manifest URL of the module follows the latest release, so only a finished code release may be marked as latest. The order:
 
 1. Merge the release branch into `main`. A tag on an older commit would run the older workflow.
-2. For a new map, run `node build/full-map.mjs`, `node build/standard-map.mjs` and `python build/package.py --map`, check both maps in Foundry and upload all four files together. The version is the date of the Wiki build. The first time: `gh release create map dist/atlas-overlay-map-standard.zip dist/atlas-overlay-map-standard.json dist/atlas-overlay-map.zip dist/atlas-overlay-map.json --target main --latest=false --title "Golarion Map" --notes-file <file>`. Later: `gh release upload map` with the same four files and `--clobber`.
-3. `gh release create v0.3.0 --target main --latest=false --title v0.3.0 --notes-file <file>` and wait for the workflow. It fails if the tag does not match `module.json` or a map module is missing.
-4. `gh release edit v0.3.0 --latest`, then `node build/check-release.mjs v0.3.0 --latest`. Install Atlas Overlay and the full map in Foundry from their manifest URLs.
+2. For a new map, run `node build/full-map.mjs`, `node build/smaller-map.mjs standard`, `node build/smaller-map.mjs light` and `python build/package.py --map`, check the maps in Foundry and upload the ZIP and the JSON of all three together: `gh release upload map dist/atlas-overlay-map-standard.zip dist/atlas-overlay-map-standard.json dist/atlas-overlay-map-light.zip dist/atlas-overlay-map-light.json dist/atlas-overlay-map.zip dist/atlas-overlay-map.json --clobber`. The version is the date of the Wiki build. The light map of the build from 2026-12-22 came later than the other two, with 0.3.1: upload only its two files before that release.
+3. `gh release create v0.3.0 --target main --latest=false --title v0.3.0 --notes-file <file>` and wait for the workflow. It fails if the tag does not match `module.json` or a map module is missing. After creating any release run `gh api repos/lunar-len/atlas-overlay/releases/latest --jq .tag_name`: GitHub once took a new release for the latest one in spite of `--latest=false`, and installed modules could not update until `gh release edit <last tag> --latest`.
+4. `gh release edit v0.3.0 --latest`, then `node build/check-release.mjs v0.3.0 --latest`. Install Atlas Overlay and the maps in Foundry from their manifest URLs.
 
 `build/package.py` packs a fixed list of files. A new file outside `scripts/`, `styles/` and the fonts folder ships only after you add it there.
 

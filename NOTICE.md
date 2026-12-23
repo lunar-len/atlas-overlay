@@ -66,7 +66,8 @@ from [npm](https://www.npmjs.com/package/maplibre-gl/v/6.19.0).
 - The separate Golarion Map modules contain copies of a current build of the live
   map under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
   The full map is unchanged. The standard map leaves out the two deepest zoom
-  levels outside cities. Their own `NOTICE.md` and `LICENSE.txt` have the details.
+  levels outside cities, the light map the four deepest. Their own `NOTICE.md` and
+  `LICENSE.txt` have the details.
 - The cartographic data is community-contributed under the terms described in
   the upstream repository.
 
