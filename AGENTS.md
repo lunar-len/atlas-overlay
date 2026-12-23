@@ -1,6 +1,6 @@
 # Atlas Overlay: instructions for AI agents
 
-Foundry VTT module (id `atlas-overlay`, v13 and v14) that draws a MapLibre globe or 2D map over a scene, with markers, paths, pings and PathfinderWiki links. `README.md` describes the features and has the user-facing reference.
+Foundry VTT module (id `atlas-overlay`, Foundry 14) that draws a MapLibre globe or 2D map over a scene, with markers, paths, pings and PathfinderWiki links. `README.md` describes the features and has the user-facing reference.
 
 In the maintainer's local copy, read `../../../HANDOFF.md` for work in progress and `../ROADMAP.md` for the plan. Talk to the maintainer in Russian. Write code, comments, commits and docs in this repository in English, except `server/README.md`, which is in Russian.
 
@@ -73,10 +73,10 @@ To add a kind of object, extend `Marker`, export it from `scripts/markers/index.
 
 1. Run `npm test` before every commit and before you call the work done. All tests must pass. Add a test for each fixed bug and each new feature. Never delete, skip or weaken a test to make it pass. When new code calls a method the stand-ins lack, extend the stand-in, not the production code.
 2. If the change touches the map, markers or styles, also open the browser preview.
-3. Neither check runs Foundry. For anything visible, give the maintainer a short list to check in v13 and v14, as GM and as a player in a separate session. "Development checks" in the README is the starting point.
+3. Neither check runs Foundry. For anything visible, give the maintainer a short list to check in Foundry 14, as GM and as a player in a separate session. "Development checks" in the README is the starting point.
 4. Report the commands you ran, how many tests passed and failed, and what remains unchecked.
 
-Check Foundry APIs against the documentation for both versions: <https://foundryvtt.com/api/v13/> and <https://foundryvtt.com/api/v14/>.
+Check Foundry APIs against the documentation: <https://foundryvtt.com/api/v14/>. Both manifests require Foundry 14 since 0.3.0, and 0.2.2 is the last version for Foundry 13. Some code still handles 13. Do not extend it, and remove it only as a task of its own.
 
 ## Git and releases
 
@@ -87,7 +87,7 @@ Check Foundry APIs against the documentation for both versions: <https://foundry
 
 A version bump touches `module.json`, `package.json`, `package-lock.json`, `server/README.md` and `CHANGELOG.md`.
 
-Publishing a GitHub release runs `.github/workflows/release.yml` as it is in the tagged commit. It runs the tests, bundles MapLibre 6, builds the ZIPs with `build/package.py`, and attaches `module.zip`, the server ZIP and `module.json`. The full map is not in git and is uploaded by hand to a release of its own with the tag `map`. The manifest URL of the module follows the latest release, so only a finished code release may be marked as latest. The order:
+A pull request runs `.github/workflows/test.yml`: the tests and a trial build. Publishing a GitHub release runs `.github/workflows/release.yml` as it is in the tagged commit. It runs the tests, bundles MapLibre 6, builds the ZIPs with `build/package.py`, and attaches `module.zip`, the server ZIP and `module.json`. The full map is not in git and is uploaded by hand to a release of its own with the tag `map`. The manifest URL of the module follows the latest release, so only a finished code release may be marked as latest. The order:
 
 1. Merge the release branch into `main`. A tag on an older commit would run the older workflow.
 2. For a new map, run `node build/full-map.mjs` and `python build/package.py --map`, check the map in Foundry and upload both files. The version is the date of the Wiki build. The first time: `gh release create map dist/atlas-overlay-map.zip dist/atlas-overlay-map.json --target main --latest=false --title "Golarion Map" --notes "…"`. Later: `gh release upload map dist/atlas-overlay-map.zip dist/atlas-overlay-map.json --clobber`.
