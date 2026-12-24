@@ -183,7 +183,9 @@ test("a circle takes two clicks, a live preview and a window", async () => {
     assert.equal(window.front, 1);
     assert.equal(page.mm.isDrawing, false);
     await window.press("ok");
-    assert.deepEqual(page.saved(), [{ ...REGION_DEFAULTS, shape: "circle", lng: 10, lat: 50, radius: 111.195,
+    // Whether it is hidden is known from the place where it is kept.
+    const { hidden, ...defaults } = REGION_DEFAULTS;
+    assert.deepEqual(page.saved(), [{ ...defaults, shape: "circle", lng: 10, lat: 50, radius: 111.195,
         color: "#112233", label: '"Shadow" <Court>', borderWidth: 12 }]);
     assert.deepEqual(page.preview(), []);
 });
