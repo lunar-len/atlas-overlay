@@ -45,12 +45,15 @@ export class MapMarkers {
 
         this._addMapListeners();
         this._addFoundryHooks();
+        this._onKeyDown = this._onKeyDown.bind(this);
+        document.addEventListener("keydown", this._onKeyDown);
         if (!view) this._setInitialView();
         this._updateVisibility();
         this._loadPersisted();
     }
 
     destroy() {
+        document.removeEventListener("keydown", this._onKeyDown);
         this.dialogs.closeAll();
         if (this._moveRAF != null) { cancelAnimationFrame(this._moveRAF); this._moveRAF = null; }
         if (this._foundryCanvasEl) {
@@ -68,9 +71,9 @@ export class MapMarkers {
     get width() { return this.scene.width * (1 + 2 * this.padding) - this.scene.grid.sizeX; }
     get height() { return this.scene.height * (1 + 2 * this.padding); }
 
-    get isPathDrawing() {
-        return this.markers.find(m => m instanceof Marker.Path)?.isDrawingMode ?? false;
-    }
+    // The object that is being drawn, if any. There is never more than one:
+    // whoever starts to draw first ends the drawing of the other.
+    get drawing() { return this.markers.find(m => m.isDrawingMode) ?? null; }
 
     // ── Coordinate helpers ────────────────────────────────────────────
     sceneToLngLat(x, y) {
@@ -147,6 +150,16 @@ export class MapMarkers {
     }
 
     // ── Primary event dispatch ────────────────────────────────────────
+    // Escape and Enter end the drawing. Foundry listens on the window and would
+    // also close every open window on Escape, or open the main menu.
+    _onKeyDown(event) {
+        if (!this.drawing || !["Escape", "Enter"].includes(event.key)) return;
+        if (event.target?.closest?.("input, textarea, select, [contenteditable], dialog")) return;
+        event.stopPropagation();
+        if (event.key === "Escape") this.drawing.cancelDrawing();
+        else this.drawing.finishDrawing();
+    }
+
     _onMapClick(event) {
         // Let a marker consume all clicks (e.g. PathMarker in draw mode)
         for (const m of this.markers) {
@@ -188,7 +201,7 @@ export class MapMarkers {
 
     _onMouseDown(event) {
         this._flushMove();
-        if (this.isPathDrawing || event.originalEvent?.button !== 0) return;
+        if (this.drawing || event.originalEvent?.button !== 0) return;
         const grouped = this._featuresAt(event.point);
         // Only one object can own a drag. Prefer the visible, topmost layer.
         for (const m of [...this.markers].reverse()) {
@@ -201,7 +214,7 @@ export class MapMarkers {
 
     _onMouseUp(event) {
         this._flushMove();
-        if (this.isPathDrawing) return;
+        if (this.drawing) return;
         for (const m of this.markers) {
             if (m.dragging?.id) m.onRelease(event);
         }
@@ -214,12 +227,8 @@ export class MapMarkers {
 
     _onContextMenu(event) {
         event.originalEvent.preventDefault();
-        // While drawing a path, RMB cancels — let the PathMarker intercept first
-        // (it's last in the priority list otherwise).
-        if (this.isPathDrawing) {
-            const path = this.markers.find(m => m instanceof Marker.Path);
-            if (path?.onContextMenu?.(event, {})) return;
-        }
+        // While drawing, RMB cancels, whatever is under the mouse.
+        if (this.drawing) { this.drawing.cancelDrawing(); return; }
         const grouped = this._featuresAt(event.point);
         for (const m of this.markers) {
             if (m.onContextMenu?.(event, grouped)) break;

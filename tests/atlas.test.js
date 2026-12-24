@@ -862,8 +862,49 @@ test("starting and leaving path drawing rebuilds the toolbar", () => {
         map: { dragPan: { enable() {}, disable() {} }, getSource() {} } } });
     try {
         path.toggleDrawMode();
-        path._cancelDrawing();
+        path.cancelDrawing();
         // Without a reset Foundry 14 keeps the old title and icon of the tool.
         assert.deepEqual(calls, [{ reset: true }, { reset: true }]);
+    } finally { ui.notifications.info = info; delete ui.controls; }
+});
+
+test("only one object is drawn at a time, and the keys and the right button end it", async () => {
+    const mm = Object.create(MapMarkers.prototype);
+    const log = [];
+    const drawer = name => ({ isDrawingMode: false, onContextMenu: () => log.push("menu"),
+        finishDrawing() { log.push("finish " + name); this.isDrawingMode = false; }, cancelDrawing() { log.push("cancel " + name); this.isDrawingMode = false; } });
+    const region = drawer("region"), path = Object.assign(Object.create(Path.prototype), { mapMarkers: mm, isDrawingMode: false });
+    const info = ui.notifications.info;
+    game.user = { role: 4, isGM: true };
+    Object.assign(mm, { markers: [path, region], wiki: { refreshHover() {} }, _featuresAt: () => ({}),
+        map: { dragPan: { enable() {}, disable() {} }, getSource() {} } });
+    ui.controls = { render() {} };
+    ui.notifications.info = () => {};
+    const press = (key, target) => {
+        let stopped = false;
+        mm._onKeyDown({ key, target, stopPropagation: () => { stopped = true; } });
+        return stopped;
+    };
+    const rightClick = () => mm._onContextMenu({ originalEvent: { preventDefault() {} } });
+    try {
+        assert.equal(mm.drawing, null);
+        assert.equal(press("Escape"), false, "Foundry handles the key when nothing is drawn");
+        region.isDrawingMode = true;
+        path.toggleDrawMode();
+        assert.deepEqual(log.splice(0), ["finish region"]);
+        assert.equal(mm.drawing, path);
+        // The same keys in a field of a window belong to that window.
+        assert.equal(press("Enter", { closest: () => ({}) }), false);
+        assert.equal(press("a"), false);
+        assert.equal(mm.drawing, path);
+        assert.equal(press("Enter"), true);
+        assert.equal(mm.drawing, null);
+        region.isDrawingMode = true;
+        assert.equal(press("Escape"), true);
+        region.isDrawingMode = true;
+        rightClick();
+        assert.deepEqual(log.splice(0), ["cancel region", "cancel region"]);
+        rightClick();
+        assert.deepEqual(log, ["menu"]);
     } finally { ui.notifications.info = info; delete ui.controls; }
 });

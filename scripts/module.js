@@ -3,6 +3,7 @@ import { MapSession, fallbackMessage, isFallback, mapSettings, projection } from
 import { addMapInfo, registerCredits, setCurrentMap, sourceLabel } from "./map-info.js";
 import { addMapPicker } from "./map-picker.js";
 import { LEGACY, AUTO } from "./tiles/providers.js";
+import { Path } from "./markers/index.js";
 import { addHooks } from "./hooks.js";
 import { refreshControls } from "./utils.js";
 
@@ -128,7 +129,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
     if (!canvas?.scene?.getFlag(MODULE_ID, "enabled")) return;
 
     const mod = game.modules.get(MODULE_ID);
-    const drawing = mod?.mapMarkers?.isPathDrawing ?? false;
+    const drawing = mod?.mapMarkers?.drawing instanceof Path;
     const is2D = mod?.mapMarkers?.is2D ?? false;
 
     // Foundry v13 introduced ApplicationV2-based SceneControls with the modern API:
