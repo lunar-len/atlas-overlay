@@ -65,12 +65,12 @@ Scene flags and world settings reach every connected client. Hiding something in
 ## Rules that prevent known bugs
 
 - **Writes.** Change `custom-markers` and `paths` only through `Marker.commitRecord()`. It queues writes and re-reads the flag, because Foundry replaces the whole array. Editors save only the fields that changed (`changedFields()`). Change regions through `create()`, `update()` and `delete()` of `mapMarkers.regions`. Only `RegionStore` knows where they are kept.
-- **Dialogs.** Open them with `mapMarkers.dialogs.open(key, …)` and a stable key such as `marker:<id>`. A direct `new DialogV2` brings back duplicate windows and lost drafts.
+- **Dialogs.** Open them with `mapMarkers.dialogs.open(key, …)` and a stable key such as `marker:<id>`. A button callback that returns `false` keeps its window open, for example when nothing was saved. A direct `new DialogV2` brings back duplicate windows and lost drafts.
 - **Teardown.** Register Foundry hooks with `mapMarkers.addFoundryHook()`. After every `await`, check that `this.mapMarkers` still exists, since the scene may have closed.
 - **Drawing modes.** A marker that draws has `isDrawingMode`. Everything else checks `mapMarkers.isDrawing` and leaves the mouse to it. Never start a second mode while one is on.
 - **Permissions.** Decide whether a note is visible before building its map features, not when it is clicked. Open journals through `openJournal()`.
 - **Untrusted text.** Pass names and labels through `escapeHtml()` and colors through `safeColor()` before inserting them into HTML. Tile data can come from third parties, so wiki links go through `articleUrl()`.
-- **Event order.** The order of `MapMarkers.markers` is the right-click priority. `Path` stays before `Custom`, which treats a click on empty space as "create a marker". `Region` is first, because the order is also the drawing order: later objects cover earlier ones.
+- **Event order.** The order of `MapMarkers.markers` is the right-click priority. `Path` and `RegionTools` stay before `Custom`, which treats a click on empty space as "create a marker". `Region` is first, because the order is also the drawing order: later objects cover earlier ones.
 - **MapLibre.** Keep SDF and raster icons in separate symbol layers. Use `["zoom"]` only as the direct input of a top-level `interpolate` or `step`.
 - **Map sources.** Pass the session's `signal` to every request. A source that fails must leave no second map and no Foundry hooks behind. Take the style, fonts, sprites and tiles from the same map build.
 - **Text.** Put interface strings in `languages/en.json` under `ATLAS.*` and translate them in `languages/ru.json`. A test compares the keys.
