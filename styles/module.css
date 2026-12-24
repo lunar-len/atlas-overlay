@@ -278,6 +278,7 @@
     width: 1%;
 }
 .globe-manager-table td.actions button {
+    display: inline-flex;
     width: 28px;
     height: 26px;
     padding: 0;

@@ -207,7 +207,7 @@ export class RegionTools extends Marker {
             <div class="form-group">
                 <label>${text("region.radius")}</label>
                 <div class="scale-control">
-                    <input name="radius" type="number" min="0.001" max="${Math.floor(MAX_RADIUS / unit.km)}" step="any" value="${+(region.radius / unit.km).toFixed(3)}" />
+                    <input name="radius" type="number" style="width:110px" min="0.001" max="${Math.floor(MAX_RADIUS / unit.km)}" step="any" value="${+(region.radius / unit.km).toFixed(3)}" />
                     <span class="scale-suffix">${unit.name}</span>
                 </div>
             </div>`;
