@@ -78,6 +78,10 @@ export function wireScaleSliders(html) {
     });
 }
 
+// Foundry keeps the tools as they were built when the scene opened. Only a reset
+// asks for them again, and with them for the current titles, icons and states.
+export const refreshControls = () => ui.controls.render({ reset: true });
+
 /** Escape a string for safe interpolation into HTML text or attribute values. */
 export function escapeHtml(s) {
     return String(s ?? "").replace(/[&<>"']/g, c => ({
@@ -148,6 +152,34 @@ export function showContextMenu(nativeEvent, items) {
             if (e.key === "Escape") menu.remove();
         }, { once: true });
     }, 0);
+}
+
+/**
+ * HTML for the choice of a journal entry, grouped by folder. The value is the id
+ * of the entry, as in the older text field. An entry that was deleted stays in
+ * the list as long as it is chosen, so that saving other fields keeps the link.
+ */
+export function journalFieldHtml({ labelText, value, name = "journalId" }) {
+    const byName = (a, b) => a.localeCompare(b, game.i18n.lang, { numeric: true });
+    const option = (id, text) => `<option value="${escapeHtml(id)}"${id === (value || "") ? " selected" : ""}>${escapeHtml(text)}</option>`;
+    const folders = new Map([["", []]]);
+    for (const entry of game.journal) {
+        const path = entry.folder ? [entry.folder, ...entry.folder.ancestors].map(folder => folder.name).reverse().join(" / ") : "";
+        if (!folders.has(path)) folders.set(path, []);
+        folders.get(path).push(entry);
+    }
+    const groups = [...folders].sort(([a], [b]) => byName(a, b)).map(([path, entries]) => {
+        const options = entries.sort((a, b) => byName(a.name, b.name)).map(entry => option(entry.id, entry.name)).join("");
+        return path ? `<optgroup label="${escapeHtml(path)}">${options}</optgroup>` : options;
+    });
+    const missing = value && !game.journal.get(value)
+        ? option(value, game.i18n.format("ATLAS.dialog.journal.missing", { id: value })) : "";
+    return `
+        <div class="form-group">
+            <label>${labelText}</label>
+            <select name="${name}">${option("", game.i18n.localize("ATLAS.dialog.journal.none"))}${missing}${groups.join("")}</select>
+        </div>
+    `;
 }
 
 export function canReadJournal(entry) {

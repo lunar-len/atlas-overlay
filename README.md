@@ -206,7 +206,7 @@ If even the light map is too much, skip the map modules and use the overview.
 - Icon (FilePicker; auto-resizes any image to 48 px maximum dimension)
 - Pin color, text color, outline/halo color
 - **Icon scale / Label scale** — manual size, 1%–200% (default 100%)
-- Journal Entry ID (optional)
+- Journal entry (optional), chosen from a list grouped by folder
 
 > Saving a marker with both *Show label* off **and** *Render label only* on
 > will make it invisible on the map. A confirmation dialog warns you before

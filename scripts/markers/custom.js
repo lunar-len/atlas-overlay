@@ -1,5 +1,5 @@
 import { Marker, labelAround } from "./marker.js";
-import { canReadJournal, openJournal, showContextMenu, scaleFieldHtml, wireScaleSliders, percentToScale, clampScaleValue, escapeHtml, changedFields, confirmDelete, safeColor } from "../utils.js";
+import { canReadJournal, openJournal, journalFieldHtml, showContextMenu, scaleFieldHtml, wireScaleSliders, percentToScale, clampScaleValue, escapeHtml, changedFields, confirmDelete, safeColor } from "../utils.js";
 import { MODULE_ID } from "../constants.js";
 const FLAG_KEY = "custom-markers";
 const DEFAULT_ICON_KEY = "custom-default-circle";
@@ -481,10 +481,7 @@ export class CustomMarker extends Marker {
                 <p class="globe-hint">${game.i18n.localize("ATLAS.dialog.newMarker.colorHint")}</p>
                 ${scaleFieldHtml({ labelText: game.i18n.localize("ATLAS.dialog.newMarker.iconScale"), name: "iconScale", value: iconScale })}
                 ${scaleFieldHtml({ labelText: game.i18n.localize("ATLAS.dialog.newMarker.labelScale"), name: "labelScale", value: labelScale })}
-                <div class="form-group">
-                    <label>${game.i18n.localize("ATLAS.dialog.newMarker.journal")}</label>
-                    <input name="journalId" type="text" value="${escapeHtml(journalId)}" placeholder="${game.i18n.localize("ATLAS.dialog.newMarker.journalPlaceholder")}" />
-                </div>
+                ${journalFieldHtml({ labelText: game.i18n.localize("ATLAS.dialog.newMarker.journal"), value: journalId })}
             </div>
         `;
     }
@@ -501,7 +498,7 @@ export class CustomMarker extends Marker {
             locked: html.find('[name="locked"]').prop("checked"),
             iconScale: percentToScale(html.find('[name="iconScale"]').val()),
             labelScale: percentToScale(html.find('[name="labelScale"]').val()),
-            journalId: html.find('[name="journalId"]').val().trim() || null,
+            journalId: html.find('[name="journalId"]').val() || null,
         };
     }
 

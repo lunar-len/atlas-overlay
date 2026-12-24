@@ -1,5 +1,5 @@
 import { Marker, LABEL_PLACEMENT } from "./marker.js";
-import { showContextMenu, escapeHtml, changedFields, confirmDelete, safeColor } from "../utils.js";
+import { showContextMenu, escapeHtml, changedFields, confirmDelete, safeColor, refreshControls } from "../utils.js";
 import * as turf from "../../lib/turf/turf-bundle.js";
 import { MODULE_ID } from "../constants.js";
 const FLAG_KEY = "paths";
@@ -156,7 +156,7 @@ export class PathMarker extends Marker {
             this._finalizePath();
             this.map.dragPan.enable();
         }
-        ui.controls.render();
+        refreshControls();
     }
 
     _cancelDrawing() {
@@ -165,7 +165,7 @@ export class PathMarker extends Marker {
         this.isDrawingMode = false;
         this.mapMarkers.wiki.refreshHover();
         this.map.dragPan.enable();
-        ui.controls.render();
+        refreshControls();
     }
 
     consumesClicks() { return this.isDrawingMode; }

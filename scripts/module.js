@@ -4,6 +4,7 @@ import { addMapInfo, registerCredits, setCurrentMap, sourceLabel } from "./map-i
 import { addMapPicker } from "./map-picker.js";
 import { LEGACY, AUTO } from "./tiles/providers.js";
 import { addHooks } from "./hooks.js";
+import { refreshControls } from "./utils.js";
 
 import { MODULE_ID } from "./constants.js";
 // ── Settings registration ─────────────────────────────────────────────
@@ -142,7 +143,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
             toggle: true,
             visible: true,
             active: is2D,
-            onChange: () => { mod?.mapMarkers?.toggleProjection?.(); ui.controls.render(); }
+            onChange: () => { mod?.mapMarkers?.toggleProjection?.(); refreshControls(); }
         }
     };
 
@@ -154,7 +155,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
             icon: drawing ? "fa-solid fa-flag-checkered" : "fa-solid fa-route",
             button: true,
             visible: true,
-            onChange: () => { mod?.mapMarkers?.togglePathDraw?.(); ui.controls.render(); }
+            onChange: () => { mod?.mapMarkers?.togglePathDraw?.(); refreshControls(); }
         };
         tools["manage-markers"] = {
             name: "manage-markers",
@@ -214,7 +215,7 @@ Hooks.on("canvasReady", (canvas) => {
     container.id = "maplibre-container";
     session = new MapSession(container, mapSettings(), (map, lookup, view) => {
         mod.mapMarkers = new MapMarkers(map, scene, projection, lookup, view);
-        ui.controls.render();
+        refreshControls();
         return mod.mapMarkers;
     }, (state, type, prepared) => {
         // Another map was chosen, but the current one stays while something is open.
@@ -228,7 +229,7 @@ Hooks.on("canvasReady", (canvas) => {
         if (state === "failed") {
             container.remove();
             ui.notifications.error(game.i18n.localize("ATLAS.notification.mapLoadError"));
-            ui.controls.render();
+            refreshControls();
             return;
         }
         if (state === "ready" && isFallback(type, settings))

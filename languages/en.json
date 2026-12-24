@@ -89,7 +89,7 @@
     "ATLAS.dialog.newMarker.title": "New Globe Marker",
     "ATLAS.dialog.newMarker.label": "Label",
     "ATLAS.dialog.newMarker.icon": "Icon Image",
-    "ATLAS.dialog.newMarker.journal": "Journal Entry ID (optional)",
+    "ATLAS.dialog.newMarker.journal": "Journal entry (optional)",
     "ATLAS.dialog.newMarker.create": "Create",
     "ATLAS.dialog.newMarker.showLabel": "Show label on map",
     "ATLAS.dialog.newMarker.hideIcon": "Render label only (hide icon)",
@@ -103,7 +103,8 @@
     "ATLAS.dialog.newMarker.labelScale": "Label scale",
     "ATLAS.dialog.newMarker.labelPlaceholder": "Marker name",
     "ATLAS.dialog.newMarker.iconPlaceholder": "Default circle (leave empty)",
-    "ATLAS.dialog.newMarker.journalPlaceholder": "Journal Entry ID",
+    "ATLAS.dialog.journal.none": "None",
+    "ATLAS.dialog.journal.missing": "Deleted entry ({id})",
 
     "ATLAS.dialog.editMarker.title": "Edit Globe Marker",
     "ATLAS.dialog.editMarker.save": "Save",

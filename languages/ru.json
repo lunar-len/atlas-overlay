@@ -89,7 +89,7 @@
     "ATLAS.dialog.newMarker.title": "Новый маркер",
     "ATLAS.dialog.newMarker.label": "Подпись",
     "ATLAS.dialog.newMarker.icon": "Картинка",
-    "ATLAS.dialog.newMarker.journal": "ID записи журнала (необязательно)",
+    "ATLAS.dialog.newMarker.journal": "Запись журнала (необязательно)",
     "ATLAS.dialog.newMarker.create": "Создать",
     "ATLAS.dialog.newMarker.showLabel": "Показывать подпись на карте",
     "ATLAS.dialog.newMarker.hideIcon": "Только подпись, без значка",
@@ -103,7 +103,8 @@
     "ATLAS.dialog.newMarker.labelScale": "Размер подписи",
     "ATLAS.dialog.newMarker.labelPlaceholder": "Название маркера",
     "ATLAS.dialog.newMarker.iconPlaceholder": "Обычный кружок (оставь пустым)",
-    "ATLAS.dialog.newMarker.journalPlaceholder": "ID записи журнала",
+    "ATLAS.dialog.journal.none": "Нет",
+    "ATLAS.dialog.journal.missing": "Удалённая запись ({id})",
 
     "ATLAS.dialog.editMarker.title": "Изменить маркер",
     "ATLAS.dialog.editMarker.save": "Сохранить",
