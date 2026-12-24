@@ -176,6 +176,36 @@ Hooks.on("getSceneControlButtons", (controls) => {
             visible: true,
             onChange: () => mod?.mapMarkers?.showPathManager?.()
         };
+        const shape = mod?.mapMarkers?.regionTools.drawnShape;
+        tools["draw-circle"] = {
+            name: "draw-circle",
+            order: 5,
+            title: shape === "circle" ? "ATLAS.button.cancelCircle" : "ATLAS.button.drawCircle",
+            icon: "fa-regular fa-circle",
+            toggle: true,
+            visible: true,
+            active: shape === "circle",
+            onChange: () => mod?.mapMarkers?.regionTools.toggleDrawing("circle")
+        };
+        tools["draw-polygon"] = {
+            name: "draw-polygon",
+            order: 6,
+            title: shape === "polygon" ? "ATLAS.button.finishPolygon" : "ATLAS.button.drawPolygon",
+            icon: shape === "polygon" ? "fa-solid fa-flag-checkered" : "fa-solid fa-draw-polygon",
+            toggle: true,
+            visible: true,
+            active: shape === "polygon",
+            onChange: () => mod?.mapMarkers?.regionTools.toggleDrawing("polygon")
+        };
+        tools["manage-regions"] = {
+            name: "manage-regions",
+            order: 7,
+            title: "ATLAS.button.manageRegions",
+            icon: "fa-solid fa-layer-group",
+            button: true,
+            visible: true,
+            onChange: () => mod?.mapMarkers?.regionTools.showManager()
+        };
     }
 
     const group = {
