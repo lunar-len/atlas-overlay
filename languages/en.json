@@ -157,7 +157,7 @@
     "ATLAS.dialog.regionKey.copy": "Copy Key",
     "ATLAS.dialog.regionKey.copied": "Key copied. Do not send it to players.",
     "ATLAS.dialog.regionKey.none": "This world has no key yet. Atlas creates it when you first hide a region.",
-    "ATLAS.dialog.regionKey.missing": "Hidden regions on this scene that this world cannot open: {count}. Add the key they were hidden with, or create a new key for this world. A new key will not open them.",
+    "ATLAS.dialog.regionKey.missing": "This world has hidden regions, but not the key that opens them. Add that key, or create a new one for this world. A new key will not open them.",
     "ATLAS.dialog.regionKey.create": "Create New Key",
     "ATLAS.dialog.regionKey.other": "Key from another world",
     "ATLAS.dialog.regionKey.paste": "Paste the key here",

@@ -88,6 +88,7 @@ await import("../scripts/module.js");
 const { MapMarkers } = await import("../scripts/markers-on-globe.js");
 const { SceneDialogs } = await import("../scripts/dialogs.js");
 const { Custom, Path, Region, RegionTools } = await import("../scripts/markers/index.js");
+const { vault } = await import("../scripts/secrets.js");
 const { REGION_DEFAULTS } = await import("../scripts/markers/region.js");
 
 function merge(target, changes) {
@@ -372,15 +373,26 @@ test("a double-click on the name of a region opens its journal", () => {
 });
 
 // Keys and encryption have their own tests. Here only the windows count.
-function withKeys(page, { key = null, unreadable = 0 } = {}) {
+function withKeys(page, { state = "ready", locked = 0 } = {}) {
     const calls = [], { regions } = page.mm;
-    const say = (name, result) => async value => { calls.push(value === undefined ? name : [name, value]); return result(value); };
-    Object.defineProperty(regions, "unreadable", { get: () => unreadable, configurable: true });
+    Object.defineProperty(regions, "lockedCount", { get: () => locked, configurable: true });
+    Object.defineProperty(vault, "state", { get: () => state, configurable: true });
+    Object.assign(vault, {
+        load: async () => {}, reload: async () => {}, exportKey: () => state === "ready" ? "key1" : null,
+        async createKey() {
+            calls.push("createKey");
+            if (page.offline) throw Object.assign(Error("offline"), { notification: "ATLAS.notification.keyFailed" });
+            state = "ready";
+        },
+        async importKey(text) {
+            if (!text.trim().startsWith("key")) return false;
+            state = "ready";
+            if (text.trim() === "key2") locked = 0;
+            return true;
+        }
+    });
     Object.assign(regions, {
-        exportKey: async () => key,
-        createKey: say("createKey", () => { key = "new"; return true; }),
-        importKey: say("importKey", text => { if (text.startsWith("key")) { key ??= text; unreadable = text === "key2" ? 0 : unreadable; } return text.startsWith("key"); }),
-        create: say("create", () => "id"),
+        create: async region => { calls.push(["create", region]); return "id"; },
         update: async (id, patch) => { calls.push(["update", id, patch]); return true; }
     });
     return calls;
@@ -393,7 +405,7 @@ const drawn = async page => {
 };
 
 test("a region is hidden and shown in its window and in the list", async () => {
-    const page = open({ regions: { a: { ...circle, label: "Secret" } } }), calls = withKeys(page, { key: "key1" });
+    const page = open({ regions: { a: { ...circle, label: "Secret" } } }), calls = withKeys(page);
     page.mm.regionTools.showEditDialog("a");
     const editor = await page.window("region:a");
     assert.equal(editor.element.querySelector('[name="hidden"]').checked, undefined);
@@ -412,7 +424,7 @@ test("a region is hidden and shown in its window and in the list", async () => {
 });
 
 test("a region that was not saved stays in its window", async () => {
-    const page = open(), calls = withKeys(page, { key: "key1" });
+    const page = open(), calls = withKeys(page);
     page.mm.regions.create = async () => false;
     const window = await drawn(page);
     window.type("label", "Secret");
@@ -428,24 +440,31 @@ test("a region that was not saved stays in its window", async () => {
 });
 
 test("before the first hidden region of a copied scene the GM chooses a key", async () => {
-    const page = open(), calls = withKeys(page, { unreadable: 2 });
+    const page = open(), calls = withKeys(page, { state: "missing" });
     const window = await drawn(page);
     window.type("hidden", true);
-    for (const answer of ["cancel", "create"]) {
+    for (const answer of ["cancel", "create", "create"]) {
+        page.offline = !page.offline && answer === "create";
         const saving = window.press("ok"), choice = await page.window("regions:key:first");
-        assert.match(choice.element.textContent, /cannot open: 2/);
-        assert.deepEqual(calls, []);
+        assert.match(choice.element.textContent, /not the key that opens them/);
+        assert.ok(!calls.some(([name]) => name === "create"));
         // The list can ask for the same thing meanwhile. One question is enough.
         assert.equal(await page.mm.regionTools._canHide(), false);
         await choice.press(answer);
+        if (page.offline) {
+            // The question stays open. The GM can still add a key.
+            assert.equal(notices.pop(), format("ATLAS.notification.keyFailed"));
+            assert.equal(choice.rendered, true);
+            await choice.press("cancel");
+        }
         await saving;
-        assert.equal(window.rendered, answer === "cancel");
+        assert.equal(window.rendered, answer === "cancel" || page.offline);
     }
-    assert.equal(calls[0], "createKey");
-    assert.deepEqual(calls.slice(1).map(([name, region]) => [name, region.hidden]), [["create", true]]);
+    assert.deepEqual(calls.slice(0, 2), ["createKey", "createKey"]);
+    assert.deepEqual(calls.slice(2).map(([name, region]) => [name, region.hidden]), [["create", true]]);
 
     // A visible region needs no key.
-    const other = open(), saved = withKeys(other, { unreadable: 2 });
+    const other = open(), saved = withKeys(other, { state: "missing" });
     await (await drawn(other)).press("ok");
     assert.equal(saved[0][1].hidden, false);
 });
@@ -453,13 +472,13 @@ test("before the first hidden region of a copied scene the GM chooses a key", as
 test("the key is copied, and only a real key is accepted", async () => {
     const page = open(), copied = [];
     game.clipboard = { copyPlainText: async text => copied.push(text) };
-    withKeys(page, { key: "key1", unreadable: 3 });
+    withKeys(page, { locked: 3 });
     page.tool("manage-regions");
     const list = await page.window("manager:regions");
     assert.match(list.element.textContent, /without a key: 3/);
     await list.press("key");
     assert.equal(list.rendered, true);
-    const window = await page.window("regions:key");
+    let window = await page.window("regions:key");
     window.element.delegated({ preventDefault() {} });
     await settle();
     assert.deepEqual(copied, ["key1"]);
@@ -471,6 +490,12 @@ test("the key is copied, and only a real key is accepted", async () => {
         assert.equal(notices.pop(), lang["ATLAS.dialog.regionKey.invalid"]);
         assert.equal(window.rendered, true);
     }
+    // The key of a third world is kept, but the GM hears that it does not help here.
+    window.type("key", "key3");
+    await window.press("ok");
+    assert.equal(notices.pop(), format("ATLAS.dialog.regionKey.still", { count: 3 }));
+    await list.press("key");
+    window = await page.window("regions:key");
     window.type("key", " key2 ");
     await window.press("ok");
     assert.equal(window.rendered, false);

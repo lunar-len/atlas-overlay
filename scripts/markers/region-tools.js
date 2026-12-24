@@ -1,6 +1,7 @@
 import { Marker } from "./marker.js";
 import { MAX_BORDER_WIDTH, REGION_DEFAULTS } from "./region.js";
 import { MAX_RADIUS, distanceKm } from "../regions/geometry.js";
+import { vault } from "../secrets.js";
 import { canReadJournal, changedFields, confirmDelete, distanceUnit, escapeHtml, formatDistance, journalFieldHtml, openJournal,
     refreshControls, safeColor, showContextMenu, sliderFieldHtml, wireScaleSliders } from "../utils.js";
 
@@ -297,8 +298,8 @@ export class RegionTools extends Marker {
     refreshDistances() { this.onRegionsChanged(); }
 
     _managerContent() {
-        const text = key => game.i18n.localize("ATLAS.manager." + key), { all, unreadable } = this.regions;
-        const missing = unreadable ? `<p class="globe-manager-note">${game.i18n.format("ATLAS.manager.unreadable", { count: unreadable })}</p>` : "";
+        const text = key => game.i18n.localize("ATLAS.manager." + key), { all, lockedCount } = this.regions;
+        const missing = lockedCount ? `<p class="globe-manager-note">${game.i18n.format("ATLAS.manager.unreadable", { count: lockedCount })}</p>` : "";
         if (!all.length) return missing || `<p class="globe-manager-empty">${text("noRegions")}</p>`;
         return missing + `
             <table class="globe-manager-table">
@@ -354,25 +355,28 @@ export class RegionTools extends Marker {
     // ── Key of hidden regions ─────────────────────────────────────────
     /** Copy the key of this world, or add the key of another one. */
     async showKeyDialog() {
-        const text = key => game.i18n.localize("ATLAS.dialog.regionKey." + key), key = await this.regions.exportKey();
+        const text = key => game.i18n.localize("ATLAS.dialog.regionKey." + key);
+        await vault.load();
         this._openKeyDialog("regions:key", `
             <p>${text("intro")}</p>
-            ${key ? `<button type="button" data-atlas-action="copy-key"><i class="fa-solid fa-copy"></i> ${text("copy")}</button>` : `<p>${text("none")}</p>`}`);
+            ${vault.exportKey() ? `<button type="button" data-atlas-action="copy-key"><i class="fa-solid fa-copy"></i> ${text("copy")}</button>` : `<p>${text("none")}</p>`}`);
     }
 
-    // A scene from another world can hold regions that this world cannot open. A new
+    // A scene from another world can hold regions that nobody here can open. A new
     // key would not open them either, so the GM first decides which key to use.
     async _canHide() {
-        const { unreadable } = this.regions;
-        if (!unreadable || await this.regions.exportKey()) return !!this.mapMarkers;
+        await vault.load();
+        // Another GM may have made a key since.
+        if (vault.state === "missing") await vault.reload();
+        if (vault.state !== "missing") return !!this.mapMarkers;
         const waiting = this.mapMarkers?.dialogs.windows.get("regions:key:first");
         if (waiting) {
             waiting.bringToFront();
             return false;
         }
         await new Promise(resolve => this._openKeyDialog("regions:key:first",
-            `<p>${game.i18n.format("ATLAS.dialog.regionKey.missing", { count: unreadable })}</p>`, resolve));
-        return !!this.mapMarkers && !!await this.regions.exportKey() && !!this.mapMarkers;
+            `<p>${game.i18n.localize("ATLAS.dialog.regionKey.missing")}</p>`, resolve));
+        return !!this.mapMarkers && vault.state === "ready";
     }
 
     // `onClose` is given when the GM has to choose and may also create a key.
@@ -392,28 +396,34 @@ export class RegionTools extends Marker {
                 </div>`,
             buttons: {
                 cancel: { label: game.i18n.localize(onClose ? "ATLAS.dialog.editPath.cancel" : "ATLAS.manager.close") },
-                ...onClose && { create: { label: text("create"), callback: () => this.regions.createKey() } },
-                ok: { label: text("add"), callback: html => this._addKey(html.find('[name="key"]').val().trim()) }
+                ...onClose && { create: { label: text("create"), callback: () => this._createKey() } },
+                ok: { label: text("add"), callback: html => this._addKey(html.find('[name="key"]').val()) }
             },
             default: "ok",
             render: html => html.on("click", '[data-atlas-action="copy-key"]', async () => {
-                const key = await this.regions.exportKey();
-                if (!key) return;
-                await game.clipboard.copyPlainText(key);
+                await game.clipboard.copyPlainText(vault.exportKey());
                 ui.notifications.info(text("copied"));
             }),
             close: onClose
         });
     }
 
+    async _createKey() {
+        try { await vault.createKey(); }
+        catch (error) {
+            this.mapMarkers?.regions.reportFailedWrite("hiddenRegions", error);
+            return false;
+        }
+    }
+
     async _addKey(key) {
         const { regions } = this, text = key => game.i18n.localize("ATLAS.dialog.regionKey." + key);
-        if (!key || !await regions.importKey(key)) {
+        if (!await vault.importKey(key)) {
             ui.notifications.warn(text("invalid"));
             return false;
         }
-        const { unreadable } = regions;
-        if (unreadable) ui.notifications.warn(game.i18n.format("ATLAS.dialog.regionKey.still", { count: unreadable }));
+        const { lockedCount } = regions;
+        if (lockedCount) ui.notifications.warn(game.i18n.format("ATLAS.dialog.regionKey.still", { count: lockedCount }));
         else ui.notifications.info(text("added"));
     }
 
