@@ -4,6 +4,7 @@ export class SceneDialogs {
     windows = new Map();
     closed = false;
 
+    // A callback that returns false keeps its window open, so that nothing typed is lost.
     open(key, { title, content, buttons, default: primary, render, close, width, modal = false }) {
         if (this.closed) return;
         const existing = this.windows.get(key);
@@ -19,10 +20,12 @@ export class SceneDialogs {
             position: { width: width ?? 440 },
             modal,
             content,
+            form: { closeOnSubmit: false },
             buttons: Object.entries(buttons).map(([action, { label, callback }]) => ({
                 action, label, default: primary === action,
-                callback: (_event, button) => {
-                    if (!this.closed && callback) return callback($(button.form));
+                callback: async (_event, button) => {
+                    if (!this.closed && await callback?.($(button.form)) === false) return;
+                    if (dialog.rendered) await dialog.close();
                 }
             }))
         });

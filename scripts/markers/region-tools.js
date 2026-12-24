@@ -132,6 +132,7 @@ export class RegionTools extends Marker {
     // ── Editor ────────────────────────────────────────────────────────
     showCreateDialog(draft) {
         const form = { ...REGION_DEFAULTS, ...draft };
+        const read = html => ({ ...draft, ...this._readForm(html, form) });
         this.regions.setPreview(form);
         this.mapMarkers.dialogs.open("region:new", {
             title: game.i18n.localize("ATLAS.dialog.region.newTitle"),
@@ -140,14 +141,17 @@ export class RegionTools extends Marker {
                 cancel: { label: game.i18n.localize("ATLAS.dialog.editPath.cancel") },
                 ok: {
                     label: game.i18n.localize("ATLAS.dialog.newMarker.create"),
-                    callback: html => this.regions.create({ ...draft, ...this._readForm(html, form) })
+                    callback: async html => {
+                        const region = read(html);
+                        return (!region.hidden || await this._canHide()) && this.regions.create(region);
+                    }
                 }
             },
             default: "ok",
             render: html => {
                 wireScaleSliders(html);
                 // The shape on the map follows the choices in the window.
-                html.on("input change", () => this.regions.setPreview({ ...draft, ...this._readForm(html, form) }));
+                html.on("input change", () => this.regions.setPreview(read(html)));
             },
             close: () => { if (this.mapMarkers) this.regions.setPreview(null); }
         });
@@ -167,7 +171,8 @@ export class RegionTools extends Marker {
                     label: game.i18n.localize("ATLAS.dialog.editPath.save"),
                     callback: async html => {
                         const patch = changedFields(initial, this._readForm(html, region));
-                        if (Object.keys(patch).length) await this.regions.update(id, patch);
+                        if (!Object.keys(patch).length) return;
+                        return (!patch.hidden || await this._canHide()) && this.regions.update(id, patch);
                     }
                 }
             },
@@ -181,7 +186,7 @@ export class RegionTools extends Marker {
 
     async deleteRegion(id) {
         const region = this.regions.get(id);
-        if (!region) return false;
+        if (!region) return;
         if (!await confirmDelete(this.mapMarkers.dialogs, `region:${id}`, this._name(region))) return false;
         return this.regions.delete(id);
     }
@@ -232,6 +237,8 @@ export class RegionTools extends Marker {
                 </div>
                 ${sliderFieldHtml({ labelText: text("region.borderWidth"), name: "borderWidth", value: region.borderWidth, min: 0, max: MAX_BORDER_WIDTH, suffix: "px" })}
                 ${check("locked", "region.locked")}
+                ${check("hidden", "region.hidden")}
+                <p class="globe-hint">${text("region.hiddenHint")}</p>
                 ${journalFieldHtml({ labelText: text("newMarker.journal"), value: region.journalId })}
             </div>
         `;
@@ -256,6 +263,7 @@ export class RegionTools extends Marker {
             borderStyle: value("borderStyle"),
             borderWidth: number("borderWidth", MAX_BORDER_WIDTH) ?? region.borderWidth,
             locked: checked("locked"),
+            hidden: checked("hidden"),
             journalId: value("journalId") || null
         };
         if (region.shape === "circle") {
@@ -270,7 +278,10 @@ export class RegionTools extends Marker {
         this.mapMarkers.dialogs.open("manager:regions", {
             title: game.i18n.localize("ATLAS.manager.regionsTitle"),
             content: `<div class="globe-manager">${this._managerContent()}</div>`,
-            buttons: { close: { label: game.i18n.localize("ATLAS.manager.close") } },
+            buttons: {
+                key: { label: game.i18n.localize("ATLAS.manager.key"), callback: () => { this.showKeyDialog(); return false; } },
+                close: { label: game.i18n.localize("ATLAS.manager.close") }
+            },
             default: "close",
             width: 560,
             render: (html, dialog) => this._wireManagerActions(html, dialog)
@@ -286,9 +297,10 @@ export class RegionTools extends Marker {
     refreshDistances() { this.onRegionsChanged(); }
 
     _managerContent() {
-        const text = key => game.i18n.localize("ATLAS.manager." + key), { all } = this.regions;
-        if (!all.length) return `<p class="globe-manager-empty">${text("noRegions")}</p>`;
-        return `
+        const text = key => game.i18n.localize("ATLAS.manager." + key), { all, unreadable } = this.regions;
+        const missing = unreadable ? `<p class="globe-manager-note">${game.i18n.format("ATLAS.manager.unreadable", { count: unreadable })}</p>` : "";
+        if (!all.length) return missing || `<p class="globe-manager-empty">${text("noRegions")}</p>`;
+        return missing + `
             <table class="globe-manager-table">
                 <thead><tr><th>${text("col.name")}</th><th>${text("col.shape")}</th><th></th></tr></thead>
                 <tbody>${all.map(region => this._renderManagerRow(region)).join("")}</tbody>
@@ -302,14 +314,16 @@ export class RegionTools extends Marker {
         const shape = region.shape === "circle"
             ? format("ATLAS.manager.circle", { radius: formatDistance(region.radius) })
             : format("ATLAS.manager.polygon", { points: region.points.length });
+        const hidden = region.hidden ? ` <i class="fa-solid fa-eye-slash" title="${localize("ATLAS.manager.hidden")}"></i>` : "";
         const button = (action, icon, title, style = "") =>
             `<button type="button" data-atlas-action="${action}" title="${localize(title)}"${style}><i class="fa-solid ${icon}"></i></button>`;
         return `
             <tr data-id="${escapeHtml(region.id)}">
-                <td><span class="globe-color-swatch" style="background:${safeColor(region.color, REGION_DEFAULTS.color)}"></span> ${name}</td>
+                <td><span class="globe-color-swatch" style="background:${safeColor(region.color, REGION_DEFAULTS.color)}"></span> ${name}${hidden}</td>
                 <td class="coords">${shape}</td>
                 <td class="actions">
                     ${button("pan-to", "fa-crosshairs", "ATLAS.manager.panTo")}
+                    ${region.hidden ? button("toggle-hidden", "fa-eye", "ATLAS.manager.show") : button("toggle-hidden", "fa-eye-slash", "ATLAS.manager.hide")}
                     ${button("edit", "fa-pen", "ATLAS.contextMenu.edit")}
                     ${button("delete", "fa-trash", "ATLAS.contextMenu.delete", ' class="danger"')}
                 </td>
@@ -325,6 +339,9 @@ export class RegionTools extends Marker {
             const action = button.dataset.atlasAction;
             if (action === "edit") this.showEditDialog(region.id);
             else if (action === "delete") await this.deleteRegion(region.id);
+            else if (action === "toggle-hidden") {
+                if (region.hidden || await this._canHide()) await this.regions.update(region.id, { hidden: !region.hidden });
+            }
             else {
                 if (!this.regions.shown) await this.regions.setShown(true);
                 if (!this.mapMarkers) return;
@@ -332,6 +349,72 @@ export class RegionTools extends Marker {
                 if (center) this.panBeside(dialog, center);
             }
         });
+    }
+
+    // ── Key of hidden regions ─────────────────────────────────────────
+    /** Copy the key of this world, or add the key of another one. */
+    async showKeyDialog() {
+        const text = key => game.i18n.localize("ATLAS.dialog.regionKey." + key), key = await this.regions.exportKey();
+        this._openKeyDialog("regions:key", `
+            <p>${text("intro")}</p>
+            ${key ? `<button type="button" data-atlas-action="copy-key"><i class="fa-solid fa-copy"></i> ${text("copy")}</button>` : `<p>${text("none")}</p>`}`);
+    }
+
+    // A scene from another world can hold regions that this world cannot open. A new
+    // key would not open them either, so the GM first decides which key to use.
+    async _canHide() {
+        const { unreadable } = this.regions;
+        if (!unreadable || await this.regions.exportKey()) return !!this.mapMarkers;
+        const waiting = this.mapMarkers?.dialogs.windows.get("regions:key:first");
+        if (waiting) {
+            waiting.bringToFront();
+            return false;
+        }
+        await new Promise(resolve => this._openKeyDialog("regions:key:first",
+            `<p>${game.i18n.format("ATLAS.dialog.regionKey.missing", { count: unreadable })}</p>`, resolve));
+        return !!this.mapMarkers && !!await this.regions.exportKey() && !!this.mapMarkers;
+    }
+
+    // `onClose` is given when the GM has to choose and may also create a key.
+    _openKeyDialog(id, content, onClose) {
+        const text = key => game.i18n.localize("ATLAS.dialog.regionKey." + key);
+        if (!this.mapMarkers) return onClose?.();
+        this.mapMarkers.dialogs.open(id, {
+            title: text("title"),
+            content: `
+                <div class="globe-dialog-form">
+                    ${content}
+                    <div class="form-group">
+                        <label>${text("other")}</label>
+                        <input name="key" type="text" autocomplete="off" placeholder="${text("paste")}" />
+                    </div>
+                    <p class="globe-hint">${text("warning")}</p>
+                </div>`,
+            buttons: {
+                cancel: { label: game.i18n.localize(onClose ? "ATLAS.dialog.editPath.cancel" : "ATLAS.manager.close") },
+                ...onClose && { create: { label: text("create"), callback: () => this.regions.createKey() } },
+                ok: { label: text("add"), callback: html => this._addKey(html.find('[name="key"]').val().trim()) }
+            },
+            default: "ok",
+            render: html => html.on("click", '[data-atlas-action="copy-key"]', async () => {
+                const key = await this.regions.exportKey();
+                if (!key) return;
+                await game.clipboard.copyPlainText(key);
+                ui.notifications.info(text("copied"));
+            }),
+            close: onClose
+        });
+    }
+
+    async _addKey(key) {
+        const { regions } = this, text = key => game.i18n.localize("ATLAS.dialog.regionKey." + key);
+        if (!key || !await regions.importKey(key)) {
+            ui.notifications.warn(text("invalid"));
+            return false;
+        }
+        const { unreadable } = regions;
+        if (unreadable) ui.notifications.warn(game.i18n.format("ATLAS.dialog.regionKey.still", { count: unreadable }));
+        else ui.notifications.info(text("added"));
     }
 
     // ── Menu ──────────────────────────────────────────────────────────
