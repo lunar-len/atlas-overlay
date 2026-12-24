@@ -63,6 +63,8 @@ export class Marker {
     get layerIDs() { return []; }
     // Layers with objects of the scene. They are hidden when zoomed far out.
     get sceneLayerIDs() { return this.layerIDs; }
+    // False when the user has switched these objects off.
+    get shown() { return true; }
 
     sceneToLngLat(...args) { return this.mapMarkers.sceneToLngLat(...args); }
     lngLatToScene(...args) { return this.mapMarkers.lngLatToScene(...args); }

@@ -78,6 +78,15 @@ function registerSettings() {
         default: "km",
         onChange: () => game.modules.get(MODULE_ID)?.mapMarkers?.refreshDistances?.()
     });
+
+    // Each user switches the regions on and off with a button of the scene controls.
+    game.settings.register(MODULE_ID, "showRegions", {
+        scope: "client", config: false, type: Boolean, default: true,
+        onChange: () => {
+            game.modules.get(MODULE_ID)?.mapMarkers?.refreshRegionsShown();
+            ui.controls?.render();
+        }
+    });
 }
 
 // ── Settings UI: inject a FilePicker button next to the Map Tiles URL field ──

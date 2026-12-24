@@ -1,3 +1,5 @@
+import { MODULE_ID } from "./constants.js";
+
 // Manual scale is shown in the UI as an integer percent (1%–200%, default 100%)
 // but stored/used as a decimal multiplier (0.01–2.0, default 1.0) so the MapLibre
 // size expressions can multiply by it directly.
@@ -88,6 +90,16 @@ export function escapeHtml(s) {
 /** Return a CSS-safe hex color (#rgb … #rrggbbaa), or `fallback` for invalid input. */
 export function safeColor(c, fallback = "#000000") {
     return /^#[0-9a-fA-F]{3,8}$/.test(c ?? "") ? c : fallback;
+}
+
+// Distances are stored in kilometers. The setting changes only what is shown.
+export function formatDistance(km) {
+    const miles = game.settings.get(MODULE_ID, "distanceUnits") === "mi";
+    const [large, small, unit, part] = miles ? [km / 1.609344, km * 1000 / 0.3048, "mi", "ft"] : [km, km * 1000, "km", "m"];
+    const number = (value, digits) => value.toLocaleString(game.i18n.lang,
+        { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+    return large < 1 ? game.i18n.format("ATLAS.distance." + part, { distance: number(small, 0) })
+        : game.i18n.format("ATLAS.distance." + unit, { distance: number(large, 1) });
 }
 
 // Compare with the values as rendered, including HTML defaults and rounding.

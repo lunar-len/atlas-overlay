@@ -34,7 +34,10 @@ export class MapMarkers {
         this.dialogs = new SceneDialogs();
         this.planetLabel = new PlanetLabel(map);
         this.wiki = new Marker.Wiki(this);
+        // The regions come first, so everything else is drawn over them.
+        this.regions = new Marker.Region(this);
         this.markers = [
+            this.regions,
             new Marker.Token(this),
             new Marker.Note(this),
             new Marker.Ping(this),
@@ -72,6 +75,9 @@ export class MapMarkers {
         return this.markers.find(m => m instanceof Marker.Path)?.isDrawingMode ?? false;
     }
 
+    // Any kind of drawing. The mouse then belongs to the marker with `isDrawingMode`.
+    get isDrawing() { return this.markers.some(m => m.isDrawingMode); }
+
     // ── Coordinate helpers ────────────────────────────────────────────
     sceneToLngLat(x, y) {
         return {
@@ -104,9 +110,18 @@ export class MapMarkers {
         const isFar = zoom < MIN_ZOOM;
         if (isFar === this.isFar) return;
         this.isFar = isFar;
-        for (const id of this.markers.flatMap(m => m.sceneLayerIDs))
-            if (this.map.getLayer(id)) this.map.setLayoutProperty(id, "visibility", isFar ? "none" : "visible");
+        this._applyVisibility();
     }
+
+    _applyVisibility() {
+        for (const m of this.markers) for (const id of m.sceneLayerIDs)
+            if (this.map.getLayer(id)) this.map.setLayoutProperty(id, "visibility", this.isFar || !m.shown ? "none" : "visible");
+    }
+
+    // The choice belongs to this user and is kept in the browser.
+    get regionsShown() { return this.regions.shown; }
+    toggleRegions() { return this.regions.setShown(!this.regionsShown); }
+    refreshRegionsShown() { this._applyVisibility(); }
 
     togglePathDraw() {
         this.markers.find(m => m instanceof Marker.Path)?.toggleDrawMode?.();
@@ -188,7 +203,7 @@ export class MapMarkers {
 
     _onMouseDown(event) {
         this._flushMove();
-        if (this.isPathDrawing || event.originalEvent?.button !== 0) return;
+        if (this.isDrawing || event.originalEvent?.button !== 0) return;
         const grouped = this._featuresAt(event.point);
         // Only one object can own a drag. Prefer the visible, topmost layer.
         for (const m of [...this.markers].reverse()) {
@@ -201,7 +216,7 @@ export class MapMarkers {
 
     _onMouseUp(event) {
         this._flushMove();
-        if (this.isPathDrawing) return;
+        if (this.isDrawing) return;
         for (const m of this.markers) {
             if (m.dragging?.id) m.onRelease(event);
         }
@@ -214,12 +229,8 @@ export class MapMarkers {
 
     _onContextMenu(event) {
         event.originalEvent.preventDefault();
-        // While drawing a path, RMB cancels — let the PathMarker intercept first
-        // (it's last in the priority list otherwise).
-        if (this.isPathDrawing) {
-            const path = this.markers.find(m => m instanceof Marker.Path);
-            if (path?.onContextMenu?.(event, {})) return;
-        }
+        // While drawing, RMB cancels — let the marker that draws intercept first.
+        if (this.markers.find(m => m.isDrawingMode)?.onContextMenu(event, {})) return;
         const grouped = this._featuresAt(event.point);
         for (const m of this.markers) {
             if (m.onContextMenu?.(event, grouped)) break;
@@ -260,6 +271,7 @@ export class MapMarkers {
     async _loadPersisted() {
         const custom = this.markers.find(m => m instanceof Marker.Custom);
         const path = this.markers.find(m => m instanceof Marker.Path);
+        this.regions.loadFromScene();
         path?.loadFromScene?.();
         await custom?.loadFromScene?.();
     }

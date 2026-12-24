@@ -539,7 +539,7 @@ export class CustomMarker extends Marker {
     // ── Event handlers ────────────────────────────────────────────────
     addMapListeners() {
         this.map.on("dblclick", (e) => {
-            if (e.originalEvent?.altKey || this.mapMarkers.isPathDrawing) return;
+            if (e.originalEvent?.altKey || this.mapMarkers.isDrawing) return;
             const feats = this.map.queryRenderedFeatures(e.point, { layers: this.layerIDs });
             if (!feats.length) return;
             e.preventDefault(); // prevent default map zoom
