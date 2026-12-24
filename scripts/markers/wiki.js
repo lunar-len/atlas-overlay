@@ -145,7 +145,7 @@ export class WikiLinkMarker extends Marker {
     }
 
     refreshHover() {
-        const active = this._alt && this._overLink && !this.mapMarkers.drawing && canOpenWiki();
+        const active = this._alt && this._overLink && !this.mapMarkers.isDrawing && canOpenWiki();
         const style = this.map.getCanvas().style;
         if (active && style.cursor !== "grabbing") style.cursor = "pointer";
         else if (this._hovering && style.cursor === "pointer") style.cursor = "";

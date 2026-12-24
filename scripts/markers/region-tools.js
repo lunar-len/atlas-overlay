@@ -66,9 +66,11 @@ export class RegionTools extends Marker {
         this.regions.setPreview(null);
     }
 
-    // Enter, a double-click or another tool. Too few points are thrown away.
-    finishDrawing() {
-        if (this.draft.shape === "circle" || this.draft.points.length < 3) return this.cancelDrawing();
+    // Enter, a double-click or another tool. Too few points are thrown away. The
+    // mouse sets the radius of a circle, and on the way to a tool it left the place.
+    finishDrawing({ atMouse = false } = {}) {
+        const { shape, points, radius } = this.draft;
+        if (shape === "circle" ? !(atMouse && radius > 0) : points.length < 3) return this.cancelDrawing();
         this.showCreateDialog(this._stopDrawing());
     }
 
@@ -85,7 +87,8 @@ export class RegionTools extends Marker {
             Object.assign(draft, { lng, lat });
             this.regions.setPreview(draft);
         } else if (!this._isNear([draft.lng, draft.lat], point, SAME_POINT)) {
-            this.showCreateDialog({ ...this._stopDrawing(), radius: this._radiusTo(draft, [lng, lat]) });
+            draft.radius = this._radiusTo(draft, [lng, lat]);
+            this.showCreateDialog(this._stopDrawing());
         }
     }
 
@@ -96,8 +99,8 @@ export class RegionTools extends Marker {
         if (draft.shape === "polygon") {
             if (draft.points.length) this.regions.setPreview({ ...draft, points: [...draft.points, [lng, lat]] });
         } else if (draft.lng !== undefined) {
-            const radius = this._radiusTo(draft, [lng, lat]);
-            this.regions.setPreview({ ...draft, radius, label: formatDistance(radius) });
+            draft.radius = this._radiusTo(draft, [lng, lat]);
+            this.regions.setPreview({ ...draft, label: formatDistance(draft.radius) });
         }
     }
 
@@ -146,7 +149,7 @@ export class RegionTools extends Marker {
                 // The shape on the map follows the choices in the window.
                 html.on("input change", () => this.regions.setPreview({ ...draft, ...this._readForm(html, form) }));
             },
-            close: () => { if (this.mapMarkers && !this.isDrawingMode) this.regions.setPreview(null); }
+            close: () => { if (this.mapMarkers) this.regions.setPreview(null); }
         });
     }
 
@@ -323,17 +326,12 @@ export class RegionTools extends Marker {
             if (action === "edit") this.showEditDialog(region.id);
             else if (action === "delete") await this.deleteRegion(region.id);
             else {
-                if (!this.regions.shown) await this.toggleShown(true);
+                if (!this.regions.shown) await this.regions.setShown(true);
+                if (!this.mapMarkers) return;
                 const center = this.regions.centerOf(region);
                 if (center) this.panBeside(dialog, center);
             }
         });
-    }
-
-    // ── On and off, for this user only ────────────────────────────────
-    async toggleShown(shown = !this.regions.shown) {
-        await this.regions.setShown(shown);
-        refreshControls();
     }
 
     // ── Menu ──────────────────────────────────────────────────────────

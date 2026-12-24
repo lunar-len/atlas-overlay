@@ -71,7 +71,7 @@ export class MapSession {
     // until the GM finishes drawing, dragging or editing.
     get busy() {
         const current = this.overlay;
-        return !!(current && (current.drawing || current.dialogs?.windows.size || current.markers?.some(m => m.dragging?.id)));
+        return !!(current && (current.isDrawing || current.dialogs?.windows.size || current.markers?.some(m => m.dragging?.id)));
     }
 
     // Where the next map opens, so that the user stays in the same place.

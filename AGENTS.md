@@ -36,6 +36,7 @@ There are two renderers. MapLibre 5 in `lib/maplibre-gl` is a global script and 
 | `scripts/tiles/` | Map sources, split MLT archives, browser cache, MapLibre 6 loader |
 | `scripts/markers-on-globe.js` | `MapMarkers`: owns the markers, dispatches map events, converts coordinates |
 | `scripts/markers/` | One class per kind of object. `marker.js` is the base class, `item.js` the base for tokens and notes |
+| `scripts/regions/` | `geometry.js`: circles and polygons on the planet. `store.js`: where regions are kept |
 | `scripts/dialogs.js` | `SceneDialogs`: one window per key, closed with the scene |
 | `scripts/utils.js` | Escaping, colors, scale fields, context menu, journal access |
 | `lib/` | Vendored or generated code. Do not edit by hand, except `lib/turf/turf-entry.js` |
@@ -53,20 +54,23 @@ Existing scenes must keep working. Ask the maintainer before changing a shape be
 | Scene flag | `enabled` | Boolean |
 | Scene flag | `custom-markers` | Array of records with `id`, `lng`, `lat` and style fields |
 | Scene flag | `paths` | Array of records with `id`, `points`, `totalDistance` in kilometers and style fields |
+| Scene flag | `regions` | Array of records, later ones drawn on top. The comment above `RegionMarker` in `scripts/markers/region.js` lists the fields. `radius` in kilometers |
 | Token and Note flags | `iconScale`, `labelScale` | Multiplier from 0.01 to 2 |
 | World settings | `mapSource`, `mapProxy`, `mapLocalFile`, `wikiAccess`, `pathStyle`, `distanceUnits` | See `scripts/module.js` |
+| Hidden client setting | `showRegions` | Boolean. Whether this user sees the regions |
 | Hidden world setting | `mapTilesUrl` | Map path from 0.2.x. Read-only, supplies the defaults for the new settings. The old bundled path is replaced by `auto`, which stands for the best installed map (`MAPS` in `scripts/tiles/providers.js`) |
 
 Scene flags and world settings reach every connected client. Hiding something in the interface does not keep it secret from players.
 
 ## Rules that prevent known bugs
 
-- **Writes.** Change `custom-markers` and `paths` only through `Marker.commitRecord()`. It queues writes and re-reads the flag, because Foundry replaces the whole array. Editors save only the fields that changed (`changedFields()`).
+- **Writes.** Change `custom-markers` and `paths` only through `Marker.commitRecord()`. It queues writes and re-reads the flag, because Foundry replaces the whole array. Editors save only the fields that changed (`changedFields()`). Change regions through `create()`, `update()` and `delete()` of `mapMarkers.regions`. Only `RegionStore` knows where they are kept.
 - **Dialogs.** Open them with `mapMarkers.dialogs.open(key, …)` and a stable key such as `marker:<id>`. A direct `new DialogV2` brings back duplicate windows and lost drafts.
 - **Teardown.** Register Foundry hooks with `mapMarkers.addFoundryHook()`. After every `await`, check that `this.mapMarkers` still exists, since the scene may have closed.
+- **Drawing modes.** A marker that draws has `isDrawingMode`. Everything else checks `mapMarkers.isDrawing` and leaves the mouse to it. Never start a second mode while one is on.
 - **Permissions.** Decide whether a note is visible before building its map features, not when it is clicked. Open journals through `openJournal()`.
 - **Untrusted text.** Pass names and labels through `escapeHtml()` and colors through `safeColor()` before inserting them into HTML. Tile data can come from third parties, so wiki links go through `articleUrl()`.
-- **Event order.** The order of `MapMarkers.markers` is the right-click priority. `Path` stays before `Custom`, which treats a click on empty space as "create a marker".
+- **Event order.** The order of `MapMarkers.markers` is the right-click priority. `Path` stays before `Custom`, which treats a click on empty space as "create a marker". `Region` is first, because the order is also the drawing order: later objects cover earlier ones.
 - **MapLibre.** Keep SDF and raster icons in separate symbol layers. Use `["zoom"]` only as the direct input of a top-level `interpolate` or `step`.
 - **Map sources.** Pass the session's `signal` to every request. A source that fails must leave no second map and no Foundry hooks behind. Take the style, fonts, sprites and tiles from the same map build.
 - **Text.** Put interface strings in `languages/en.json` under `ATLAS.*` and translate them in `languages/ru.json`. A test compares the keys.

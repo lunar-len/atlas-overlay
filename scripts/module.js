@@ -80,6 +80,15 @@ function registerSettings() {
         default: "km",
         onChange: () => game.modules.get(MODULE_ID)?.mapMarkers?.refreshDistances?.()
     });
+
+    // Each user switches the regions on and off with a button of the scene controls.
+    game.settings.register(MODULE_ID, "showRegions", {
+        scope: "client", config: false, type: Boolean, default: true,
+        onChange: () => {
+            game.modules.get(MODULE_ID)?.mapMarkers?.refreshRegionsShown();
+            refreshControls();
+        }
+    });
 }
 
 // ── Settings UI: inject a FilePicker button next to the Map Tiles URL field ──
@@ -207,6 +216,18 @@ Hooks.on("getSceneControlButtons", (controls) => {
             onChange: () => mod?.mapMarkers?.regionTools.showManager()
         };
     }
+
+    // For everyone, and only on their own screen.
+    tools["toggle-regions"] = {
+        name: "toggle-regions",
+        order: 8,
+        title: "ATLAS.button.toggleRegions",
+        icon: "fa-solid fa-vector-square",
+        toggle: true,
+        visible: true,
+        active: game.settings.get(MODULE_ID, "showRegions"),
+        onChange: (_event, active) => game.settings.set(MODULE_ID, "showRegions", active)
+    };
 
     const group = {
         name: "globe-map",

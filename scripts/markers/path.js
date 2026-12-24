@@ -1,5 +1,5 @@
 import { Marker, LABEL_PLACEMENT } from "./marker.js";
-import { showContextMenu, escapeHtml, changedFields, confirmDelete, safeColor, refreshControls } from "../utils.js";
+import { showContextMenu, escapeHtml, changedFields, confirmDelete, safeColor, refreshControls, formatDistance } from "../utils.js";
 import * as turf from "../../lib/turf/turf-bundle.js";
 import { MODULE_ID } from "../constants.js";
 const FLAG_KEY = "paths";
@@ -247,15 +247,7 @@ export class PathMarker extends Marker {
         this.labelSource?.setData({ type: "FeatureCollection", features: labelFeatures });
     }
 
-    // Paths are stored in kilometers. The setting changes only what is shown.
-    _formatDistance(km) {
-        const miles = game.settings.get(MODULE_ID, "distanceUnits") === "mi";
-        const [large, small, unit, part] = miles ? [km / 1.609344, km * 1000 / 0.3048, "mi", "ft"] : [km, km * 1000, "km", "m"];
-        const number = (value, digits) => value.toLocaleString(game.i18n.lang,
-            { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
-        return large < 1 ? game.i18n.format("ATLAS.distance." + part, { distance: number(small, 0) })
-            : game.i18n.format("ATLAS.distance." + unit, { distance: number(large, 1) });
-    }
+    _formatDistance(km) { return formatDistance(km); }
 
     // Draws the labels and an open list again.
     refreshDistances() { this.loadFromScene(); }

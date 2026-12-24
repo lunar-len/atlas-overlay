@@ -637,16 +637,16 @@ test("markers, paths, pins and tokens disappear when the planet is small and ret
         getSource: id => sources.get(id), addSource: id => sources.set(id, { setData() {} }), removeSource: id => sources.delete(id),
         getStyle: () => ({ layers: [...layers.values()] }), getLayoutProperty: (id, key) => layers.get(id).layout?.[key], setPaintProperty() {}
     };
-    // The map's own layers and the line being drawn stay.
+    // The map's own layers and the shape being drawn stay.
     for (const id of new Wiki({ map }).layerIDs) layers.set(id, { id, visibility: "visible" });
-    const kept = id => /^(location|symbol)|path-preview/.test(id);
+    const kept = id => /^(location|symbol)|(path|region)-preview/.test(id);
     const scene = { id: "s", padding: 0, width: 4000, height: 2000, grid: { sizeX: 0 }, rows: [], tokens: [], notes: [],
         getFlag() { return this.rows; }, async setFlag(_mod, _key, rows) { this.rows = rows; } };
     const look = (zoom, lat = 32) => {
         Object.assign(view, { zoom, lat });
         for (const fn of on.move) fn();
         const ours = [...layers.values()].filter(layer => !kept(layer.id) && layer.id !== "planet-label"), shown = ours.filter(layer => layer.visibility === "visible");
-        assert.equal(ours.length, 14);
+        assert.equal(ours.length, 17);
         assert.ok(shown.length === 0 || shown.length === ours.length, "all together");
         assert.ok([...layers.values()].filter(layer => kept(layer.id)).every(layer => layer.visibility === "visible"));
         return shown.length > 0;

@@ -34,11 +34,16 @@ export class MapMarkers {
         this.dialogs = new SceneDialogs();
         this.planetLabel = new PlanetLabel(map);
         this.wiki = new Marker.Wiki(this);
+        // The regions come first, so everything else is drawn over them.
+        this.regions = new Marker.Region(this);
+        this.regionTools = new Marker.RegionTools(this);
         this.markers = [
+            this.regions,
             new Marker.Token(this),
             new Marker.Note(this),
             new Marker.Ping(this),
             new Marker.Path(this),
+            this.regionTools,
             new Marker.Custom(this),
             this.wiki,
         ];
@@ -71,9 +76,12 @@ export class MapMarkers {
     get width() { return this.scene.width * (1 + 2 * this.padding) - this.scene.grid.sizeX; }
     get height() { return this.scene.height * (1 + 2 * this.padding); }
 
-    // The object that is being drawn, if any. There is never more than one:
-    // whoever starts to draw first ends the drawing of the other.
+    get custom() { return this.markers.find(m => m instanceof Marker.Custom); }
+
+    // The marker that draws, if any. The mouse then belongs to it. There is never
+    // more than one: whoever starts to draw first ends the drawing of the other.
     get drawing() { return this.markers.find(m => m.isDrawingMode) ?? null; }
+    get isDrawing() { return !!this.drawing; }
 
     // ── Coordinate helpers ────────────────────────────────────────────
     sceneToLngLat(x, y) {
@@ -107,16 +115,25 @@ export class MapMarkers {
         const isFar = zoom < MIN_ZOOM;
         if (isFar === this.isFar) return;
         this.isFar = isFar;
-        for (const id of this.markers.flatMap(m => m.sceneLayerIDs))
-            if (this.map.getLayer(id)) this.map.setLayoutProperty(id, "visibility", isFar ? "none" : "visible");
+        this._applyVisibility();
     }
+
+    _applyVisibility() {
+        for (const m of this.markers) for (const id of m.sceneLayerIDs)
+            if (this.map.getLayer(id)) this.map.setLayoutProperty(id, "visibility", this.isFar || !m.shown ? "none" : "visible");
+    }
+
+    // The choice belongs to this user and is kept in the browser.
+    get regionsShown() { return this.regions.shown; }
+    toggleRegions() { return this.regions.setShown(!this.regionsShown); }
+    refreshRegionsShown() { this._applyVisibility(); }
 
     togglePathDraw() {
         this.markers.find(m => m instanceof Marker.Path)?.toggleDrawMode?.();
     }
 
     showMarkerManager() {
-        this.markers.find(m => m instanceof Marker.Custom)?.showManager?.();
+        this.custom?.showManager?.();
     }
 
     showPathManager() {
@@ -157,7 +174,7 @@ export class MapMarkers {
         if (event.target?.closest?.("input, textarea, select, [contenteditable], dialog")) return;
         event.stopPropagation();
         if (event.key === "Escape") this.drawing.cancelDrawing();
-        else this.drawing.finishDrawing();
+        else this.drawing.finishDrawing({ atMouse: true });
     }
 
     _onMapClick(event) {
@@ -201,7 +218,7 @@ export class MapMarkers {
 
     _onMouseDown(event) {
         this._flushMove();
-        if (this.drawing || event.originalEvent?.button !== 0) return;
+        if (this.isDrawing || event.originalEvent?.button !== 0) return;
         const grouped = this._featuresAt(event.point);
         // Only one object can own a drag. Prefer the visible, topmost layer.
         for (const m of [...this.markers].reverse()) {
@@ -214,7 +231,7 @@ export class MapMarkers {
 
     _onMouseUp(event) {
         this._flushMove();
-        if (this.drawing) return;
+        if (this.isDrawing) return;
         for (const m of this.markers) {
             if (m.dragging?.id) m.onRelease(event);
         }
@@ -252,8 +269,7 @@ export class MapMarkers {
 
     /** True if a custom-marker icon or label is rendered under the given screen point. */
     isOverCustomMarker(point) {
-        const custom = this.markers.find(m => m instanceof Marker.Custom);
-        const ids = (custom?.layerIDs ?? []).filter(id => this.map.getLayer(id));
+        const ids = (this.custom?.layerIDs ?? []).filter(id => this.map.getLayer(id));
         if (!ids.length) return false;
         return this.map.queryRenderedFeatures(point, { layers: ids }).length > 0;
     }
@@ -267,10 +283,10 @@ export class MapMarkers {
 
     // ── Load persisted data ───────────────────────────────────────────
     async _loadPersisted() {
-        const custom = this.markers.find(m => m instanceof Marker.Custom);
         const path = this.markers.find(m => m instanceof Marker.Path);
+        this.regions.loadFromScene();
         path?.loadFromScene?.();
-        await custom?.loadFromScene?.();
+        await this.custom?.loadFromScene?.();
     }
 
     // ── Exposed API ───────────────────────────────────────────────────
