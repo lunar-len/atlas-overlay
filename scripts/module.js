@@ -81,6 +81,10 @@ function registerSettings() {
         onChange: () => game.modules.get(MODULE_ID)?.mapMarkers?.refreshDistances?.()
     });
 
+    // Keys that the GM pasted and that could not be saved in the world folder, by
+    // world. They stay in this browser: other settings are sent to all players.
+    game.settings.register(MODULE_ID, "browserKeys", { scope: "client", config: false, type: Object, default: {} });
+
     // Each user switches the regions on and off with a button of the scene controls.
     game.settings.register(MODULE_ID, "showRegions", {
         scope: "client", config: false, type: Boolean, default: true,

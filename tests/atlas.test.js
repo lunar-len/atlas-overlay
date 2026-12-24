@@ -22,7 +22,7 @@ globalThis.CONST = {
     TOKEN_DISPLAY_MODES: { NONE: 0, CONTROL: 10, OWNER_HOVER: 20, HOVER: 30, OWNER: 40, ALWAYS: 50 }
 };
 globalThis.game = {
-    user: { role: 1, isGM: false },
+    user: { role: 1, isGM: false }, world: { id: "w" },
     settings: { get: () => access },
     i18n: { localize: key => key, format: (key, args) => key + args.name },
     journal: journals()

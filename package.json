@@ -10,7 +10,7 @@
         "postinstall": "npm run copy-deps",
         "copy-deps": "npm run copy-maplibre && npm run copy-pmtiles-turf",
         "copy-maplibre": "cpy node_modules/maplibre-gl/dist/maplibre-gl.{js,css} node_modules/maplibre-gl/LICENSE.txt lib/maplibre-gl --flat",
-        "copy-pmtiles-turf": "npx rollup -c && cpy node_modules/@turf/turf/LICENSE lib/turf --flat"
+        "copy-pmtiles-turf": "npx rollup -c && cpy node_modules/@turf/turf/LICENSE lib/turf --flat && cpy node_modules/tweetnacl/LICENSE lib/tweetnacl --flat"
     },
     "license": "MIT",
     "engines": {
@@ -24,6 +24,7 @@
         "maplibre-gl": "^5.6.1",
         "pmtiles": "^4.3.0",
         "prompts": "^2.4.2",
-        "rollup": "^4.44.1"
+        "rollup": "^4.44.1",
+        "tweetnacl": "^0.14.5"
     }
 }

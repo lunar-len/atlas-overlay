@@ -51,7 +51,7 @@ export class Marker {
 
     reportFailedWrite(flag, error) {
         console.error(`[${MODULE_ID}] Failed to update ${flag}`, error);
-        ui.notifications.error(game.i18n.localize("ATLAS.notification.saveFailed"));
+        ui.notifications.error(game.i18n.localize(error.notification ?? "ATLAS.notification.saveFailed"));
         if (this.mapMarkers) this.loadFromScene();
     }
 
