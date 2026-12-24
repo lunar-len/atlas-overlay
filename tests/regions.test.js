@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { MapMarkers } from "../scripts/markers-on-globe.js";
 import { Region } from "../scripts/markers/index.js";
 import { REGION_DEFAULTS } from "../scripts/markers/region.js";
+import { Vault, vault } from "../scripts/secrets.js";
 import { MAX_RADIUS, distanceKm, moveShape, openLine, regionGeometry } from "../scripts/regions/geometry.js";
 
 const clone = data => JSON.parse(JSON.stringify(data));
-const settings = { showRegions: true };
+const settings = { showRegions: true, browserKeys: {} }, scenes = [];
 globalThis.game = {
-    user: { isGM: true },
+    user: { isGM: true }, users: { activeGM: { isSelf: true } }, world: { id: "w" }, modules: new Map(), scenes: { contents: scenes },
     settings: { get: (_id, key) => settings[key], set: async (_id, key, value) => { settings[key] = value; } },
     i18n: { localize: key => key }
 };
@@ -16,8 +17,31 @@ const warnings = [];
 globalThis.ui = { notifications: { warn: key => warnings.push(key), info() {}, error() {} } };
 class ForcedDeletion {}
 let ids = 0;
-globalThis.foundry = { data: { operators: { ForcedDeletion } }, utils: {
-    deepClone: clone, randomID: () => "id" + ids++,
+// The world folder on the server. `fail` names a step that goes wrong.
+const disk = { files: new Map(), exists: false, private: false, leaked: false, fail: null };
+const FilePicker = {
+    async createDirectory(_source, folder) {
+        assert.equal(folder, "worlds/w/atlas-overlay");
+        if (disk.exists || disk.fail === "folder") throw Error("EEXIST");
+        disk.exists = true;
+    },
+    async configurePath(_source, _folder, { private: mark }) { if (disk.fail !== "private") disk.private = mark; },
+    async browse() {
+        if (!disk.exists) throw Error("The folder does not exist");
+        return { files: [...disk.files.keys()], private: disk.private };
+    },
+    async upload(_source, folder, file) {
+        if (disk.fail === "upload") return false;
+        // Foundry would save it. The folder has to be closed before the key arrives.
+        disk.leaked ||= !disk.private;
+        const path = `${folder}/${file.name}`;
+        disk.files.set(path, disk.fail === "content" ? "{}" : await file.text());
+        return { path };
+    }
+};
+globalThis.fetch = async path => ({ ok: disk.files.has(path), json: async () => JSON.parse(disk.files.get(path)) });
+globalThis.foundry = { data: { operators: { ForcedDeletion } }, applications: { apps: { FilePicker: { implementation: FilePicker } } }, utils: {
+    deepClone: clone, randomID: () => "id" + ids++, getRoute: path => path,
     hasProperty: (object, path) => path.split(".").reduce((value, key) => value?.[key], object) !== undefined
 } };
 // Foundry merges nested objects and replaces everything else, arrays too.
@@ -30,8 +54,8 @@ function merge(target, changes) {
 }
 
 // A scene that tells every open map about a change, as Foundry does.
-function world(regions) {
-    const hooks = [], flags = { "custom-markers": [{ id: "m" }], paths: [{ id: "p" }], ...regions && { regions } };
+function world(regions, hiddenRegions) {
+    const hooks = [], flags = { "custom-markers": [{ id: "m" }], paths: [{ id: "p" }], ...regions && { regions }, ...hiddenRegions && { hiddenRegions } };
     const scene = { id: "s", writes: [], getFlag: (_id, key) => flags[key], async update(changes) {
         scene.writes.push(changes);
         await Promise.resolve();
@@ -39,6 +63,7 @@ function world(regions) {
         merge({ flags: { "atlas-overlay": flags } }, changes);
         for (const fn of hooks) fn(scene, changes);
     } };
+    scenes.splice(0, 1, scene);
     const client = () => {
         const layers = new Map([["ocean", { id: "ocean", type: "fill", source: "golarion" }], ["names", { id: "names", type: "symbol", source: "golarion" }]]);
         const order = [...layers.keys()], sources = {}, canvas = { style: {} };
@@ -60,6 +85,34 @@ function world(regions) {
 const circle = { shape: "circle", lng: 10, lat: 50, radius: 100 };
 const square = { shape: "polygon", points: [[0, 0], [10, 0], [10, 10], [0, 10]] };
 
+const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+// Another browser of a GM, or the same one after a reload.
+function newBrowser() {
+    vault.keys.clear();
+    vault.loaded = false;
+    vault._loading = null;
+}
+function newWorldFolder() {
+    newBrowser();
+    Object.assign(disk, { files: new Map(), exists: false, private: false, leaked: false, fail: null });
+    settings.browserKeys = {};
+    scenes.length = 0;
+}
+async function asPlayer(run) {
+    game.user.isGM = false;
+    try { return await run(); } finally { game.user.isGM = true; }
+}
+// Run something that fails, and return the texts that the GM sees.
+async function errorsOf(run) {
+    const shown = [], { error, warn } = console;
+    ui.notifications.error = key => shown.push(key);
+    console.error = console.warn = () => {};
+    try { await run(); } finally { Object.assign(console, { error, warn }); }
+    return shown;
+}
+// `hidden` is never saved.
+const { hidden: _hidden, ...SAVED_DEFAULTS } = REGION_DEFAULTS;
+
 test("regions are created, changed and deleted for every client, other data stays", async () => {
     const { flags, scene, client } = world(), gm = client(), other = client(), player = client();
     const before = clone([flags.paths, flags["custom-markers"]]);
@@ -68,8 +121,8 @@ test("regions are created, changed and deleted for every client, other data stay
     assert.deepEqual(gm.regions.all, []);
 
     const id = await gm.regions.create({ ...circle, label: "Shadow Court" });
-    assert.deepEqual(flags.regions, { [id]: { ...REGION_DEFAULTS, ...circle, label: "Shadow Court" } });
-    assert.deepEqual(player.regions.get(id), { ...flags.regions[id], id });
+    assert.deepEqual(flags.regions, { [id]: { ...SAVED_DEFAULTS, ...circle, label: "Shadow Court" } });
+    assert.deepEqual(player.regions.get(id), { ...flags.regions[id], id, hidden: false });
     assert.equal(changes, 1);
     const second = await other.regions.create(square);
     // The order depends on the size, not on who came first.
@@ -117,6 +170,198 @@ test("players cannot write, and a failed write is reported", async () => {
     try { assert.equal(await regions.update("a", { label: "Mine" }), false); } finally { console.error = error; }
     assert.deepEqual(errors, ["ATLAS.notification.saveFailed"]);
     assert.deepEqual(flags.regions, { a: circle });
+});
+
+test("a hidden region is unreadable for players and complete for the GM", async () => {
+    newWorldFolder();
+    const { flags, scene, client } = world(), gm = client(), secret = { ...circle, lng: 12.345, label: "Тайный культ", journalId: "secretJournal" };
+    await settle();
+    assert.equal(vault.state, "none");
+    const id = await gm.regions.create({ ...secret, hidden: true });
+    assert.equal(vault.state, "ready");
+    assert.deepEqual([disk.private, disk.files.size], [true, 1]);
+    const all = { ...REGION_DEFAULTS, ...secret, id, hidden: true };
+    assert.deepEqual(gm.regions.all, [all]);
+    assert.equal(gm.features().find(f => f.properties.part === "label").properties.label, "Тайный культ\nATLAS.region.hidden");
+    assert.equal(await gm.regions.update(id, { label: "Тайный орден" }), true);
+    assert.equal(gm.regions.get(id).label, "Тайный орден");
+
+    const readable = () => /Тайный|secretJournal|12\.345|circle|#8a5cc2/.test(JSON.stringify([scene.writes, flags, [...settingsOfWorld()]]));
+    assert.equal(readable(), false);
+    await asPlayer(async () => {
+        const player = client();
+        await settle();
+        assert.deepEqual([player.regions.all, player.features(), player.regions.lockedCount], [[], [], 0]);
+    });
+
+    // Showing and hiding again are one update each: never both copies, never none.
+    let writes = scene.writes.length;
+    assert.equal(await gm.regions.update(id, { hidden: false, radius: 200 }), true);
+    assert.deepEqual(flags.regions, { [id]: { ...SAVED_DEFAULTS, ...secret, label: "Тайный орден", radius: 200 } });
+    assert.deepEqual(flags.hiddenRegions, {});
+    assert.equal(gm.regions.get(id).hidden, false);
+    assert.equal(scene.writes.length, ++writes);
+    assert.equal(await gm.regions.update(id, { hidden: true }), true);
+    assert.deepEqual([flags.regions, Object.keys(flags.hiddenRegions)], [{}, [id]]);
+    assert.equal(scene.writes.length, ++writes);
+    assert.deepEqual(gm.regions.get(id), { ...all, label: "Тайный орден", radius: 200 });
+
+    // After a reload of the page the key comes from the world folder.
+    newBrowser();
+    const later = client();
+    await settle();
+    assert.equal(later.regions.get(id).label, "Тайный орден");
+    assert.equal(await later.regions.delete(id), true);
+    assert.deepEqual([flags.regions, flags.hiddenRegions, later.regions.all], [{}, {}, []]);
+    assert.equal(disk.files.size, 1);
+});
+// Everything but the private file and the settings of this browser reaches the players.
+const settingsOfWorld = () => Object.entries(settings).filter(([key]) => key !== "browserKeys");
+
+test("without a saved key nothing is hidden halfway and nothing is saved in the open", async () => {
+    for (const fail of ["folder", "private", "upload", "content"]) {
+        newWorldFolder();
+        disk.fail = fail;
+        const { flags, scene, client } = world({ a: { ...circle, label: "A" } }), { regions } = client();
+        const errors = await errorsOf(async () => {
+            assert.equal(await regions.create({ ...square, label: "Secret", hidden: true }), false);
+            assert.equal(await regions.update("a", { hidden: true, label: "Secret" }), false);
+        });
+        assert.deepEqual(errors, ["ATLAS.notification.keyFailed", "ATLAS.notification.keyFailed"], fail);
+        assert.equal(scene.writes.length, 0);
+        assert.equal(disk.leaked, false);
+        assert.deepEqual(flags.regions, { a: { ...circle, label: "A" } });
+        // The next attempt works without a reload, and open regions never needed a key.
+        assert.equal(await regions.update("a", { label: "B" }), true);
+        disk.fail = null;
+        assert.equal(await regions.update("a", { hidden: true }), true);
+        assert.deepEqual(flags.regions, {});
+    }
+});
+
+test("one key for the whole world, also when two regions are hidden at once", async () => {
+    newWorldFolder();
+    const { flags, client } = world(), first = client(), second = client();
+    await Promise.all([first, second].map(({ regions }) => regions.create({ ...circle, hidden: true })));
+    assert.equal(disk.files.size, 1);
+    assert.equal(new Set(Object.values(flags.hiddenRegions).map(text => text.split(".")[1])).size, 1);
+    // The oldest key wins if two GMs were equally fast.
+    const other = new Vault();
+    await other.load();
+    const old = { name: "older", key: new Uint8Array(32), created: 1 };
+    other.keys.set(old.name, old);
+    assert.equal(other.current, old);
+});
+
+test("a region without its key is counted and never changed, and the key can be pasted", async () => {
+    newWorldFolder();
+    const origin = world(), gm = origin.client();
+    const id = await gm.regions.create({ ...circle, label: "Secret", hidden: true }), key = vault.exportKey(), { hiddenRegions } = origin.flags;
+    assert.match(key, /^atlas-key\.[\w-]{12}\.[\w+/=]{44}$/);
+
+    // The scene moves to another world.
+    newWorldFolder();
+    const { flags, scene, client } = world({ open: square }, clone(hiddenRegions)), { regions } = client();
+    await settle();
+    assert.equal(vault.state, "missing");
+    assert.equal(vault.exportKey(), null);
+    assert.equal(regions.lockedCount, 1);
+    assert.deepEqual(regions.all.map(region => region.id), ["open"]);
+    const errors = await errorsOf(async () => {
+        assert.equal(await regions.update(id, { label: "Lost" }), false);
+        assert.equal(await regions.update(id, { hidden: false }), false);
+        assert.equal(await regions.delete(id), false);
+        assert.equal(await regions.create({ ...circle, hidden: true }), false);
+        assert.equal(await regions.update("open", { hidden: true }), false);
+    });
+    assert.deepEqual(errors, Array(5).fill("ATLAS.notification.keyMissing"));
+    assert.deepEqual([scene.writes.length, disk.files.size, flags.hiddenRegions], [0, 0, hiddenRegions]);
+    assert.equal(await regions.update("open", { label: "Still works" }), true);
+
+    game.modules.set("atlas-overlay", { mapMarkers: { regions } });
+    try {
+        for (const text of ["", "atlas-key", key.slice(0, -3), key.replace(/.=$/, "A="), key.replace("key.", "key.x")]) assert.equal(await vault.importKey(text), false, text);
+        assert.equal(regions.lockedCount, 1);
+        assert.equal(await vault.importKey(`  ${key}\n`), true);
+        assert.deepEqual([regions.lockedCount, regions.get(id).label, vault.state], [0, "Secret", "ready"]);
+        assert.deepEqual([disk.files.size, settings.browserKeys], [1, {}]);
+        assert.equal(await vault.importKey(key), true);
+        assert.equal(disk.files.size, 1);
+
+        // Without access to the folder the key stays in this browser, for this world.
+        newWorldFolder();
+        disk.fail = "upload";
+        const moved = client();
+        game.modules.set("atlas-overlay", moved);
+        await settle();
+        assert.equal(moved.regions.lockedCount, 1);
+        await errorsOf(async () => assert.equal(await vault.importKey(key), true));
+        assert.equal(moved.regions.lockedCount, 0);
+        assert.deepEqual([Object.keys(settings.browserKeys), disk.files.size], [["w"], 0]);
+        newBrowser();
+        const later = client();
+        await settle();
+        assert.equal(later.regions.get(id).label, "Secret");
+    } finally { game.modules.clear(); }
+});
+
+test("a key that another GM has just made is found without a reload", async () => {
+    newWorldFolder();
+    const { scene, client } = world(), { regions } = client();
+    await vault.load();
+    // The other GM hides a region in another browser.
+    const other = new Vault();
+    await other.ready();
+    await scene.update({ flags: { "atlas-overlay": { hiddenRegions: { x: other.seal({ ...circle, label: "Theirs" }) } } } });
+    assert.equal(regions.lockedCount, 1);
+    await settle();
+    assert.deepEqual([regions.lockedCount, regions.get("x").label], [0, "Theirs"]);
+    // An unknown record does not make every change ask the server again.
+    const { browse } = FilePicker, stranger = new Vault(), bytes = new Uint8Array(32).fill(7);
+    stranger.keys.set("stranger", { name: "stranger", key: bytes, created: 1 });
+    let asked = 0;
+    FilePicker.browse = (...args) => { asked++; return browse(...args); };
+    try {
+        await scene.update({ flags: { "atlas-overlay": { hiddenRegions: { y: stranger.seal(circle), z: "damaged" } } } });
+        await settle();
+        for (const label of ["1", "2", "3"]) await regions.update("x", { label });
+        await settle();
+    } finally { FilePicker.browse = browse; }
+    assert.equal(regions.lockedCount, 2);
+    assert.ok(asked <= 4, `${asked} requests`);
+});
+
+test("what is left of a region that was hidden meanwhile is not shown and goes away", async () => {
+    newWorldFolder();
+    const sealed = new Vault();
+    await sealed.ready();
+    const { flags, scene, client } = world({ a: { ...circle, label: "Late change" }, c: { label: "Late change" }, b: square }, { a: sealed.seal({ ...circle, label: "Secret" }), c: sealed.seal(circle) });
+    game.users.activeGM = { isSelf: false };
+    try {
+        await asPlayer(async () => assert.deepEqual(client().regions.all.map(region => region.id), ["b"]));
+        client();
+        await settle();
+        assert.equal(scene.writes.length, 0, "one GM is enough");
+        game.users.activeGM = { isSelf: true };
+        const { regions } = client();
+        await settle();
+        assert.deepEqual([scene.writes.length, Object.keys(flags.regions)], [1, ["b"]]);
+        assert.equal(regions.get("a").label, "Secret");
+    } finally { game.users.activeGM = { isSelf: true }; }
+});
+
+test("encryption: a new text every time, its length tells little, and changes are noticed", async () => {
+    newWorldFolder();
+    await vault.ready();
+    const texts = ["", "A", "Тайный культ"].map(label => vault.seal({ ...circle, label }));
+    assert.equal(new Set(texts.map(text => text.length)).size, 1);
+    assert.notEqual(vault.seal(circle), vault.seal(circle));
+    const [version, name, data] = texts[2].split("."), at = data.length >> 1;
+    assert.equal(vault.open(texts[2]).label, "Тайный культ");
+    const changed = data.slice(0, at) + (data[at] === "A" ? "B" : "A") + data.slice(at + 1);
+    for (const text of [[version, name, changed], ["v2", name, data], [version, "other", data], [version, name, "%"], [version, name, "AAAA"], [version]])
+        assert.equal(vault.open(text.join(".")), null);
+    for (const text of [null, undefined, {}, 5]) assert.equal(vault.open(text), null);
 });
 
 const lines = geometry => geometry.border.coordinates, ringOf = geometry => geometry.fill.coordinates[0];

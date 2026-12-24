@@ -10,7 +10,8 @@ const RAD = Math.PI / 180;
 const EDGE = Math.PI;
 const EARTH = 6371.0088;
 
-export const wrapLng = lng => ((lng + 180) % 360 + 360) % 360 - 180;
+// A longitude in range stays exactly as it is, without a rounding error.
+export const wrapLng = lng => lng >= -180 && lng < 180 ? lng : ((lng + 180) % 360 + 360) % 360 - 180;
 // The copy of a meridian that is closest to another one, so 179° and -179° are neighbors.
 const nearLng = (lng, to) => lng + 360 * Math.round((to - lng) / 360);
 

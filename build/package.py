@@ -69,6 +69,7 @@ def main():
     required = [
         "module.json", "LICENSE", "NOTICE.md", "README.md", "CHANGELOG.md",
         "lib/maplibre-gl/LICENSE.txt", "lib/turf/LICENSE", "lib/turf/turf-bundle.js",
+        "lib/tweetnacl/LICENSE", "lib/tweetnacl/tweetnacl-bundle.js",
         "lib/pmtiles/LICENSE", "lib/pmtiles/pmtiles-bundle.js",
         "lib/pathfinder-wiki-maps/src/layers.js", data + "overview.pmtiles",
         data + "sprites.json", data + "sprites.png", data + "stars.webp",

@@ -55,6 +55,17 @@ from [npm](https://www.npmjs.com/package/maplibre-gl/v/6.19.0).
 
 ---
 
+## TweetNaCl.js
+
+- Repository: <https://github.com/dchest/tweetnacl-js>
+- License: The Unlicense (public domain)
+- Bundled at: `lib/tweetnacl/tweetnacl-bundle.js`
+- Full license: [`lib/tweetnacl/LICENSE`](lib/tweetnacl/LICENSE)
+
+Encrypts the regions that are hidden from players.
+
+---
+
 ## PathfinderWiki Mapping
 
 - Repository: <https://github.com/pf-wikis/mapping>

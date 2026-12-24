@@ -37,9 +37,10 @@ There are two renderers. MapLibre 5 in `lib/maplibre-gl` is a global script and 
 | `scripts/markers-on-globe.js` | `MapMarkers`: owns the markers, dispatches map events, converts coordinates |
 | `scripts/markers/` | One class per kind of object. `marker.js` is the base class, `item.js` the base for tokens and notes |
 | `scripts/regions/` | `geometry.js`: circles and polygons on the planet. `store.js`: where regions are kept |
+| `scripts/secrets.js` | `vault`: the key of the world and the encryption of what players must not read |
 | `scripts/dialogs.js` | `SceneDialogs`: one window per key, closed with the scene |
 | `scripts/utils.js` | Escaping, colors, scale fields, context menu, journal access |
-| `lib/` | Vendored or generated code. Do not edit by hand, except `lib/turf/turf-entry.js` |
+| `lib/` | Vendored or generated code. Do not edit by hand, except the entry files `lib/turf/turf-entry.js` and `lib/tweetnacl/tweetnacl-entry.js`. `rollup.config.js` builds both |
 | `map-module/` | Manifests, license and notice of the data modules: `atlas-overlay-map-standard`, which the main manifest recommends, and the optional `atlas-overlay-map-light` and `atlas-overlay-map` (full), which the settings and the README link to. Foundry ticks every recommended module that is missing, so recommend only one. The build scripts fill in the version |
 | `build/` | Packaging and map tools |
 | `server/` | Nginx and Caddy proxy examples and a connectivity check, shipped as a separate ZIP |
@@ -55,12 +56,15 @@ Existing scenes must keep working. Ask the maintainer before changing a shape be
 | Scene flag | `custom-markers` | Array of records with `id`, `lng`, `lat` and style fields |
 | Scene flag | `paths` | Array of records with `id`, `points`, `totalDistance` in kilometers and style fields |
 | Scene flag | `regions` | Object of records with their ids as keys, so that Foundry merges the changes of several GMs. The comment above `RegionMarker` in `scripts/markers/region.js` lists the fields. `radius` in kilometers |
+| Scene flag | `hiddenRegions` | Object of encrypted records by id, `v1.<name of the key>.<base64>`. The same id never stays in `regions` |
+| File | `worlds/<world>/atlas-overlay/key-<random>.json` | The key for `hiddenRegions`. The folder is private in Foundry |
+| Hidden client setting | `browserKeys` | Object: world id to keys that could not be saved in the world folder |
 | Token and Note flags | `iconScale`, `labelScale` | Multiplier from 0.01 to 2 |
 | World settings | `mapSource`, `mapProxy`, `mapLocalFile`, `wikiAccess`, `pathStyle`, `distanceUnits` | See `scripts/module.js` |
 | Hidden client setting | `showRegions` | Boolean. Whether this user sees the regions |
 | Hidden world setting | `mapTilesUrl` | Map path from 0.2.x. Read-only, supplies the defaults for the new settings. The old bundled path is replaced by `auto`, which stands for the best installed map (`MAPS` in `scripts/tiles/providers.js`) |
 
-Scene flags and world settings reach every connected client. Hiding something in the interface does not keep it secret from players.
+Scene flags and world settings reach every connected client. Hiding something in the interface does not keep it secret from players. Foundry checks no read permission: journals without access, locked compendiums and the settings of the GM arrive in every browser too. Secret data goes through `vault` in `scripts/secrets.js`. Never write it in the open, not even for a moment or as a fallback when the key fails.
 
 ## Rules that prevent known bugs
 

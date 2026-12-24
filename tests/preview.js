@@ -9,13 +9,17 @@ const params = new URLSearchParams(location.search);
 const lang = params.get("lang") ?? "en";
 const texts = await (await fetch(`../languages/${lang}.json`)).json();
 const settings = {pathStyle:"solid",wikiAccess:"all",distanceUnits:params.get("units") ?? "km"};
-window.game = {user:{isGM:true},settings:{get:(_id,key)=>settings[key],set:async (_id,key,value)=>{settings[key]=value;app.overlay.refreshRegionsShown();}},
+window.game = {user:{isGM:true},users:{activeGM:{isSelf:true}},world:{id:"preview"},modules:new Map(),settings:{get:(_id,key)=>settings[key],set:async (_id,key,value)=>{settings[key]=value;app.overlay.refreshRegionsShown();}},
     i18n:{lang,localize:k=>texts[k] ?? k,format:(k,data)=>texts[k].replace(/\{(\w+)\}/g,(_,name)=>data[name])}};
 window.canvas = {};
 const hooks = [];
 window.Hooks = { on(name, fn) { if (name === "updateScene") hooks.push(fn); }, off() {}, call() {} };
 class ForcedDeletion {}
-window.foundry = {data:{operators:{ForcedDeletion}},utils: { deepClone: value => structuredClone(value), randomID: () => Math.random().toString(36).slice(2),
+// A world folder in memory, for the key of hidden regions.
+const files = new Map();
+const FilePicker = {createDirectory:async()=>{},configurePath:async()=>{},browse:async()=>({files:[...files.keys()],private:true}),
+    upload:async (_source,folder,file)=>{files.set(`${folder}/${file.name}`,URL.createObjectURL(file));return {path:`${folder}/${file.name}`};}};
+window.foundry = {data:{operators:{ForcedDeletion}},applications:{apps:{FilePicker:{implementation:FilePicker}}},utils: { getRoute: path => files.get(path) ?? path, deepClone: value => structuredClone(value), randomID: () => Math.random().toString(36).slice(2),
     hasProperty: (object, path) => path.split(".").reduce((value, key) => value?.[key], object) !== undefined }};
 Math.clamp = (x, min, max) => Math.max(min, Math.min(max, x));
 const regions = {
@@ -25,16 +29,19 @@ const regions = {
     pole:{shape:"circle",lng:40,lat:78,radius:2000,label:"Around the pole",color:"#0ea5e9",borderColor:"#0369a1"},
     bent:{shape:"polygon",points:[[30,0],[60,0],[60,30],[55,30],[55,5],[35,5],[35,30],[30,30]],label:"Bent",color:"#eab308",borderColor:"#854d0e",borderStyle:"dashed",journalId:null},
 };
+const hiddenRegions = {}, flags = {regions,hiddenRegions};
 const scene = {id:"preview",tokens:[],notes:[],padding:0,width:4000,height:2000,grid:{sizeX:0},
-    getFlag: (_id,key) => key==="regions" ? regions : key==="paths" ?
+    getFlag: (_id,key) => flags[key] ?? (key==="paths" ?
     [{id:"p",label:"Route",points:[[-7,35],[0,38]],totalDistance:707}] :
-    [{id:"m",label:"Atlas",lng:-7,lat:35,showLabel:true}],
+    [{id:"m",label:"Atlas",lng:-7,lat:35,showLabel:true}]),
     // Enough of Foundry to create, move and delete regions until the page is closed.
     async update(changes) {
-        for (const [id,value] of Object.entries(changes.flags["atlas-overlay"].regions))
-            if (value instanceof ForcedDeletion) delete regions[id]; else regions[id] = {...regions[id],...value};
+        for (const [key,records] of Object.entries(changes.flags["atlas-overlay"])) for (const [id,value] of Object.entries(records))
+            if (value instanceof ForcedDeletion) delete flags[key][id];
+            else flags[key][id] = typeof value === "string" ? value : {...flags[key][id],...value};
         for (const fn of hooks) fn(scene,changes);
     }};
+game.scenes = {contents:[scene]};
 const mode = params.get("source") ?? "local";
 // "?map=full" draws a map module from dist/, "&at=-1,35,10" sets zoom, latitude and longitude.
 const shown = MAPS.find(map => map.type === params.get("map"));
@@ -46,6 +53,8 @@ const app = window.app = new MapSession(document.querySelector("#maplibre-contai
         if (!view) map.jumpTo({center:[lng,lat],zoom});
         const markers = new MapMarkers(map, scene, projection, lookup, view);
         document.getElementById("projection").onclick = () => markers.toggleProjection();
+        // Encrypted like in Foundry. A player sees no trace of it.
+        if (!view) markers.regions.create({shape:"circle",lng:-20,lat:42,radius:300,label:"Secret cult",color:"#dc2626",borderColor:"#7f1d1d",hidden:true});
         map.once("idle", () => {
             const features = map.queryRenderedFeatures();
             log("Features: " + features.length + " / layers: " +

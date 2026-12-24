@@ -1,6 +1,7 @@
 import { Marker, LABEL_PLACEMENT } from "./marker.js";
 import { RegionStore } from "../regions/store.js";
 import { cleanShape, isShape, moveShape, openLine, regionGeometry } from "../regions/geometry.js";
+import { vault } from "../secrets.js";
 import { safeColor } from "../utils.js";
 import { MODULE_ID } from "../constants.js";
 
@@ -8,7 +9,7 @@ import { MODULE_ID } from "../constants.js";
 export const REGION_DEFAULTS = Object.freeze({
     label: null, showLabel: true, color: "#8a5cc2", fillOpacity: 0.25,
     borderColor: "#4b2a7b", borderWidth: 2, borderStyle: "solid",
-    textColor: "#ffffff", haloColor: "#000000", locked: false, journalId: null
+    textColor: "#ffffff", haloColor: "#000000", locked: false, journalId: null, hidden: false
 });
 export const MAX_BORDER_WIDTH = 12;
 const PREVIEW = { color: "#88aaff", fillOpacity: 0.2, borderColor: "#88aaff", borderWidth: 2, borderStyle: "dashed", textColor: "#ffffff", haloColor: "#000000" };
@@ -44,6 +45,12 @@ const borderStyle = ({ borderColor, borderWidth, borderStyle }) => ({
  *   textColor, haloColor   label, "#rrggbb"
  *   locked        boolean: the GM cannot drag the region
  *   journalId     id of a journal entry or null
+ *   hidden        boolean: only GMs with the key of the world can read the region.
+ *                 Everyone else receives an encrypted text. See scripts/secrets.js
+ *
+ * When hiding fails, for example because this GM has no key, create() and update()
+ * tell the GM why, save nothing and resolve to false. After `await vault.load()`,
+ * `vault.state` in scripts/secrets.js tells it in advance.
  */
 export class RegionMarker extends Marker {
     constructor(mapMarkers) {
@@ -81,6 +88,9 @@ export class RegionMarker extends Marker {
         if (region && !isShape({ ...region, ...clean })) return false;
         return this.store.update(id, clean);
     }
+
+    /** How many hidden regions of this scene the GM cannot read, because the key is missing. */
+    get lockedCount() { return vault.loaded ? this.store.locked : 0; }
 
     /** Delete a region without a question. */
     delete(id) { return this.store.delete(id); }
@@ -168,8 +178,10 @@ export class RegionMarker extends Marker {
         })];
         const border = borderStyle(region);
         if (border.borderWidth) features.push(feature(geometry.border, { id, part: "border", ...border }));
-        if (region.label && region.showLabel) features.push(feature({ type: "Point", coordinates: geometry.center }, {
-            id, part: "label", label: String(region.label),
+        // The GM has to see at once what the players do not.
+        const label = [region.showLabel && region.label, region.hidden && game.i18n.localize("ATLAS.region.hidden")].filter(Boolean).join("\n");
+        if (label) features.push(feature({ type: "Point", coordinates: geometry.center }, {
+            id, part: "label", label,
             textColor: safeColor(region.textColor, REGION_DEFAULTS.textColor), haloColor: safeColor(region.haloColor, REGION_DEFAULTS.haloColor)
         }));
         return features;
