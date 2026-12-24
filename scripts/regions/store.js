@@ -54,10 +54,12 @@ export class RegionStore {
     }
 
     // A GM saved a field while another one hid the region. Players have received
-    // it by now, but nobody who joins later should. One GM is enough for that.
+    // it by now, but nobody who joins later should. One GM is enough for that, but
+    // one who has this scene open: the others do not get here.
     _removeRemains() {
         const remains = () => Object.keys(this._flag(OPEN)).filter(id => id in this._flag(SEALED));
-        if (this._cleaning || !remains().length || !game.users.activeGM?.isSelf) return;
+        if (this._cleaning || !game.user.isGM || !remains().length) return;
+        if (!game.users.getDesignatedUser(user => user.isGM && user.active && user.viewedScene === this.scene.id)?.isSelf) return;
         // In the queue, so that it never deletes a region that is just being shown again.
         this._cleaning = this._queue(async () => {
             const ids = remains();

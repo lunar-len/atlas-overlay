@@ -14,6 +14,7 @@ export const REGION_DEFAULTS = Object.freeze({
 export const MAX_BORDER_WIDTH = 12;
 // As dark as a new region: a light blue would be lost on the sea.
 const PREVIEW = { ...REGION_DEFAULTS, borderStyle: "dashed" };
+const PLACE = ["shape", "lng", "lat", "radius", "points"];
 
 const feature = (geometry, properties) => ({ type: "Feature", geometry, properties });
 const number = (value, max, otherwise) => Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : otherwise;
@@ -49,9 +50,10 @@ const borderStyle = ({ borderColor, borderWidth, borderStyle }) => ({
  *   hidden        boolean: only GMs with the key of the world can read the region.
  *                 Everyone else receives an encrypted text. See scripts/secrets.js
  *
- * When hiding fails, for example because this GM has no key, create() and update()
- * tell the GM why, save nothing and resolve to false. After `await vault.load()`,
- * `vault.state` in scripts/secrets.js tells it in advance.
+ * When hiding fails, for example because this GM has no key, or when the shape would
+ * lie beyond the edge of the map, create() and update() tell the GM why, save nothing
+ * and resolve to false. After `await vault.load()`, `vault.state` in
+ * scripts/secrets.js tells in advance whether hiding will work.
  */
 export class RegionMarker extends Marker {
     constructor(mapMarkers) {
@@ -77,7 +79,7 @@ export class RegionMarker extends Marker {
      */
     async create(record) {
         const region = { ...REGION_DEFAULTS, ...cleanShape(record), id: foundry.utils.randomID() };
-        if (!isShape(region) || !(await this.store.create(region))) return false;
+        if (!isShape(region) || !this._isOnMap(region) || !(await this.store.create(region))) return false;
         // Nobody should draw a region and see nothing.
         if (this.mapMarkers && !this.shown) await this.setShown(true);
         return region.id;
@@ -85,9 +87,18 @@ export class RegionMarker extends Marker {
 
     /** Save some fields of a region. Pass only those that changed. */
     async update(id, patch) {
-        const clean = cleanShape(patch), region = this.get(id);
-        if (region && !isShape({ ...region, ...clean })) return false;
+        const clean = cleanShape(patch), region = this.get(id), next = { ...region, ...clean };
+        if (region && !isShape(next)) return false;
+        // Everything but the place can change out there too: hiding must always work.
+        if (region && PLACE.some(key => key in clean) && !this._isOnMap(next)) return false;
         return this.store.update(id, clean);
+    }
+
+    // The map ends before the poles. A region beyond could not be seen or clicked.
+    _isOnMap(shape) {
+        if (regionGeometry(shape)) return true;
+        ui.notifications.warn(game.i18n.localize("ATLAS.notification.regionOutside"));
+        return false;
     }
 
     /** How many hidden regions of this scene the GM cannot read, because the key is missing. */
@@ -125,7 +136,7 @@ export class RegionMarker extends Marker {
         return null;
     }
 
-    /** Where the label is, for example to move the camera there. */
+    /** Where the label is, for example to move the camera there. Null if the map cannot show the region. */
     centerOf(region) { return regionGeometry(region)?.center ?? null; }
 
     // ── On and off, for this user only ────────────────────────────────
@@ -198,9 +209,11 @@ export class RegionMarker extends Marker {
     }
 
     loadFromScene() {
-        // The size gives every client the same order. Damaged records are left out.
-        this.data = this.store.read().map(record => ({ region: { ...REGION_DEFAULTS, ...record }, area: regionGeometry(record)?.area }))
-            .filter(({ area }) => area).sort((a, b) => b.area - a.area || (a.region.id < b.region.id ? -1 : 1)).map(({ region }) => region);
+        // The size gives every client the same order. Damaged records are left out. One
+        // beyond the edge of the map stays, so that the GM finds it in the list: two GMs
+        // who move and shrink a region at once can still put it there.
+        this.data = this.store.read().filter(isShape).map(record => ({ region: { ...REGION_DEFAULTS, ...record }, area: regionGeometry(record)?.area ?? 0 }))
+            .sort((a, b) => b.area - a.area || (a.region.id < b.region.id ? -1 : 1)).map(({ region }) => region);
         // A drag goes on when someone else saves a region at the same time.
         const moving = this.dragging.shape && this.get(this.dragging.id);
         if (moving) Object.assign(moving, this.dragging.shape);
@@ -226,6 +239,12 @@ export class RegionMarker extends Marker {
 
     _canDrag(region) { return !!region && !region.locked && game.user.isGM && !this.mapMarkers.isDrawing; }
 
+    /** A long press here is no ping: it starts a drag, or it would show players where a hidden region is. */
+    blocksPing({ id, part }) {
+        const region = this.get(id);
+        return part === "label" && (this._canDrag(region) || !!region?.hidden);
+    }
+
     onGrab(event, { id, part } = {}) {
         const region = this.get(id);
         if (part !== "label" || !this._canDrag(region)) return;
@@ -248,7 +267,8 @@ export class RegionMarker extends Marker {
     onRelease() {
         const { id, shape } = this.dragging;
         this.dragging = { id: null };
-        if (id && shape) this.update(id, shape);
+        // What was not saved goes back to its place.
+        if (id && shape) this.update(id, shape).then(saved => { if (!saved && this.mapMarkers) this.loadFromScene(); });
         this.map.dragPan.enable();
         this.map.getCanvas().style.cursor = this.hovering ? "grab" : "";
     }

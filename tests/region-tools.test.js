@@ -87,7 +87,7 @@ globalThis.game = {
 await import("../scripts/module.js");
 const { MapMarkers } = await import("../scripts/markers-on-globe.js");
 const { SceneDialogs } = await import("../scripts/dialogs.js");
-const { Custom, Path, Region, RegionTools } = await import("../scripts/markers/index.js");
+const { Custom, Path, Ping, Region, RegionTools } = await import("../scripts/markers/index.js");
 const { vault } = await import("../scripts/secrets.js");
 const { REGION_DEFAULTS } = await import("../scripts/markers/region.js");
 
@@ -99,25 +99,30 @@ function merge(target, changes) {
     }
 }
 
+// Like MapLibre: only a Point or an array is a place. Anything else is the whole screen.
+class Point { constructor(x, y) { Object.assign(this, { x, y }); } }
+const isPlace = place => place instanceof Point || Array.isArray(place);
+
 // An open map on which one degree is ten pixels.
 function open({ regions = {}, isGM = true, units = "km" } = {}) {
     Object.assign(settings, { showRegions: true, distanceUnits: units });
     game.user = { isGM };
     for (const list of [notices, opened]) list.length = 0;
     const flags = { regions: clone(regions), paths: [], "custom-markers": [] }, watchers = [], listeners = {};
-    const scene = { id: "s", writes: [], getFlag: (_id, key) => flags[key], async update(changes) {
+    const scene = { id: "s", writes: [], width: 3600, height: 1800, padding: 0, grid: { sizeX: 0 }, getFlag: (_id, key) => flags[key], async update(changes) {
         scene.writes.push(changes.flags[ID].regions);
         await Promise.resolve();
         merge({ flags: { [ID]: flags } }, changes);
         for (const fn of watchers) fn(scene, changes);
     } };
-    const layers = new Set(), sources = {}, canvas = { style: {} };
+    const layers = new Set(), sources = {}, canvas = Object.assign(new EventTarget(), { style: {} });
     const map = {
         flights: [], getCanvas: () => canvas, dragPan: { enable() { this.off = false; }, disable() { this.off = true; } },
         getStyle: () => ({ layers: [] }), addLayer: ({ id }) => layers.add(id), getLayer: id => layers.has(id),
         addSource: (id, { data }) => { sources[id] = { data, setData(next) { this.data = next; } }; }, getSource: id => sources[id],
-        project: ([lng, lat]) => ({ x: lng * 10, y: lat * 10 }), unproject: ({ x, y }) => ({ lng: x / 10, lat: y / 10 }),
-        on: (type, fn) => { (listeners[type] ??= []).push(fn); }, queryRenderedFeatures: (_point, { layers }) => hits.filter(hit => layers.includes(hit.layer.id)),
+        project: ([lng, lat]) => ({ x: lng * 10, y: lat * 10 }),
+        unproject: place => { const { x, y } = Array.isArray(place) ? new Point(...place) : place; return { lng: x / 10, lat: y / 10 }; },
+        on: (type, fn) => { (listeners[type] ??= []).push(fn); }, queryRenderedFeatures: (place, { layers }) => (isPlace(place) ? hits : [...hits, ...elsewhere]).filter(hit => layers.includes(hit.layer.id)),
         getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, right: 1000, top: 0, bottom: 800 }) }),
         getZoom: () => 6, flyTo: flight => map.flights.push(flight)
     };
@@ -136,14 +141,16 @@ function open({ regions = {}, isGM = true, units = "km" } = {}) {
     game.modules.get(ID).mapMarkers = mm;
     ui.controls.render({ reset: true });
 
-    let hits = [];
-    const at = (x, y) => ({ point: { x, y }, originalEvent: { clientX: x, clientY: y, preventDefault() {} }, preventDefault() { this.defaultPrevented = true; } });
+    let hits = [], elsewhere = [];
+    const feature = ([layer, id]) => ({ layer: { id: layer }, properties: { id, part: layer.split("-")[1] } });
+    const at = (x, y) => ({ point: new Point(x, y), originalEvent: { clientX: x, clientY: y, preventDefault() {} }, preventDefault() { this.defaultPrevented = true; } });
     const move = (x, y) => { mm._pendingMove = at(x, y); mm._flushMove(); };
     const click = (x, y) => { move(x, y); mm._onMapClick(at(x, y)); };
     return {
         flags, scene, map, mm, move, click,
         saved: () => Object.values(flags.regions),
-        under: (...found) => { hits = found.map(([layer, id]) => ({ layer: { id: layer }, properties: { id } })); },
+        under: (...found) => { hits = found.map(feature); },
+        elsewhere: (...found) => { elsewhere = found.map(feature); },
         tool: name => tools[name].onChange({}, !tools[name].active),
         doubleClick: (x, y) => { click(x, y); click(x, y); const event = at(x, y); for (const fn of listeners.dblclick) fn(event); return !!event.defaultPrevented; },
         rightClick: (x, y) => mm._onContextMenu(at(x, y)),
@@ -372,6 +379,66 @@ test("a double-click on the name of a region opens its journal", () => {
         assert.equal(page.doubleClick(100, 500), false);
     }
     assert.deepEqual(opened, ["public"]);
+});
+
+test("a long press pings, but not on a marker or on a name that can be dragged or is hidden", t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    Math.clamp ??= (x, min, max) => Math.max(min, Math.min(max, x));
+    const pings = [];
+    canvas.ping = place => pings.push(place);
+    const press = ({ map }) => {
+        pings.length = 0;
+        const event = type => Object.assign(new Event(type), { button: 0, pointerType: "mouse", offsetX: 70, offsetY: 80, clientX: 70, clientY: 80 });
+        map.getCanvas().dispatchEvent(event("pointerdown"));
+        t.mock.timers.tick(600);
+        map.getCanvas().dispatchEvent(event("pointerup"));
+        return pings.length;
+    };
+    const regions = { a: circle, locked: { ...circle, locked: true }, secret: { ...circle, locked: true } };
+    for (const isGM of [true, false]) {
+        const page = open({ isGM, regions }), layer = page.mm.custom.layerIDs[0], ping = new Ping(page.mm);
+        page.map.addLayer({ id: layer });
+        page.mm.regions.get("secret").hidden = true;
+        ping.addMapListeners();
+        // A marker or a name somewhere else on the screen does not matter.
+        page.elsewhere([layer, "m"], [LABEL, "a"], [LABEL, "secret"]);
+        assert.equal(press(page), 1);
+        assert.deepEqual([pings[0].x, pings[0].y, pings[0].zoom].map(Math.round), [1870, 820, 6]);
+        page.under([layer, "m"]);
+        assert.equal(press(page), 0);
+        for (const [hit, expected] of [[[FILL, "a"], 1], [[FILL, "secret"], 1], [[LABEL, "locked"], 1], [[LABEL, "a"], isGM ? 0 : 1], [[LABEL, "secret"], 0]]) {
+            page.under(hit);
+            assert.equal(press(page), expected, `${isGM} ${hit}`);
+        }
+        ping.destroy();
+    }
+});
+
+test("a region beyond the edge of the map stays in its window or in the list", async () => {
+    const page = open({ regions: { lost: { ...circle, lat: 88, label: "Lost" }, a: circle } });
+    page.tool("draw-circle");
+    page.click(0, 873);
+    page.click(0, 880);
+    const editor = await page.window("region:new");
+    await editor.press("ok");
+    assert.equal(notices.at(-1), lang["ATLAS.notification.regionOutside"]);
+    assert.equal(editor.rendered, true);
+    editor.type("radius", "500");
+    await editor.press("ok");
+    assert.equal(editor.rendered, false);
+    assert.equal(page.saved().length, 3);
+
+    page.tool("manage-regions");
+    const list = await page.window("manager:regions");
+    const row = id => list.element.querySelectorAll("tr[data-id]").find(({ dataset }) => dataset.id === id);
+    for (const [id, onMap] of [["a", true], ["lost", false]]) {
+        assert.equal(row(id).querySelectorAll(".fa-triangle-exclamation").length, onMap ? 0 : 1);
+        assert.equal(!!row(id).querySelector('[data-atlas-action="pan-to"]'), onMap);
+    }
+    await list.pressRow("lost", "delete");
+    await (await page.window("delete:region:lost")).press("yes");
+    await settle();
+    assert.equal(page.saved().length, 2);
 });
 
 // Keys and encryption have their own tests. Here only the windows count.

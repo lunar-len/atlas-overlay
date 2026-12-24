@@ -9,7 +9,7 @@ const params = new URLSearchParams(location.search);
 const lang = params.get("lang") ?? "en";
 const texts = await (await fetch(`../languages/${lang}.json`)).json();
 const settings = {pathStyle:"solid",wikiAccess:"all",distanceUnits:params.get("units") ?? "km"};
-window.game = {user:{isGM:true},users:{activeGM:{isSelf:true}},world:{id:"preview"},modules:new Map(),settings:{get:(_id,key)=>settings[key],set:async (_id,key,value)=>{settings[key]=value;app.overlay.refreshRegionsShown();}},
+window.game = {user:{isGM:true},users:{getDesignatedUser:()=>({isSelf:true})},world:{id:"preview"},modules:new Map(),settings:{get:(_id,key)=>settings[key],set:async (_id,key,value)=>{settings[key]=value;app.overlay.refreshRegionsShown();}},
     i18n:{lang,localize:k=>texts[k] ?? k,format:(k,data)=>texts[k].replace(/\{(\w+)\}/g,(_,name)=>data[name])}};
 window.canvas = {};
 const hooks = [];

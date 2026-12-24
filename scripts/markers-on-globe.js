@@ -267,11 +267,15 @@ export class MapMarkers {
         return marker.layerIDs.flatMap(id => grouped[id] ?? []);
     }
 
-    /** True if a custom-marker icon or label is rendered under the given screen point. */
-    isOverCustomMarker(point) {
-        const ids = (this.custom?.layerIDs ?? []).filter(id => this.map.getLayer(id));
-        if (!ids.length) return false;
-        return this.map.queryRenderedFeatures(point, { layers: ids }).length > 0;
+    /**
+     * Whether a long press belongs to what lies under it, a marker or the name of a region.
+     * @param {[number, number]} point  Not { x, y }: MapLibre would search the whole screen
+     */
+    blocksPing(point) {
+        const { custom, regions } = this;
+        const grouped = this._featuresAt(point, [...custom.layerIDs, ...regions.layerIDs]);
+        return this._collectFor(custom, grouped).length > 0
+            || this._collectFor(regions, grouped).some(({ properties }) => regions.blocksPing(properties));
     }
 
     // ── Initial view ──────────────────────────────────────────────────

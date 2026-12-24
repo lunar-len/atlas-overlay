@@ -270,7 +270,8 @@ sees every name.
 
 A new region is saved only when you press **Create**. Until then the map shows how
 it will look. Smaller regions are drawn over larger ones. If several overlap, the
-right-click menu lists all of them by name.
+right-click menu lists all of them by name. The map ends at about 85° north and south:
+Atlas does not save a region that would lie completely beyond that.
 
 ### Hidden regions
 

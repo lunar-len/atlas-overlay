@@ -104,7 +104,8 @@ function areaOf(ring) {
     }, 0)) * EARTH ** 2;
 }
 
-// The middle of the area, or the widest place nearby if that lies outside.
+// The middle of the area, or the widest place nearby if that lies outside. Halves of
+// a crossed polygon can cancel each other out: it has a place, but no such middle.
 function middle(ring) {
     let area = 0, x = 0, y = 0;
     const [ox, oy] = ring[0];
@@ -115,10 +116,9 @@ function middle(ring) {
         x += (x1 + x2) * cross;
         y += (y1 + y2) * cross;
     });
-    if (!area) return ring[0];
-    const center = [ox + x / (3 * area), oy + y / (3 * area)];
+    const center = area && [ox + x / (3 * area), oy + y / (3 * area)];
     const heights = ring.map(point => point[1]), low = Math.min(...heights), high = Math.max(...heights);
-    if (crossings(ring, center[1]).filter(edge => edge < center[0]).length % 2) return center;
+    if (center && crossings(ring, center[1]).filter(edge => edge < center[0]).length % 2) return center;
     let best = ring[0], width = 0;
     for (let i = 1; i < 16; i++) {
         const y = low + (high - low) * i / 16, edges = crossings(ring, y);
@@ -131,7 +131,8 @@ function middle(ring) {
 }
 
 /**
- * What to draw for a circle or a polygon, or null if the record is damaged.
+ * What to draw for a circle or a polygon, or null if the record is damaged or the
+ * whole shape lies beyond the edge of the map.
  * @returns {{fill: object, border: object, center: [number, number], area: number} | null} two GeoJSON
  *   geometries, the place of the label and the size in square kilometers
  */

@@ -315,15 +315,17 @@ export class RegionTools extends Marker {
         const shape = region.shape === "circle"
             ? format("ATLAS.manager.circle", { radius: formatDistance(region.radius) })
             : format("ATLAS.manager.polygon", { points: region.points.length });
-        const hidden = region.hidden ? ` <i class="fa-solid fa-eye-slash" title="${localize("ATLAS.manager.hidden")}"></i>` : "";
+        const icon = (name, title) => ` <i class="fa-solid ${name}" title="${localize(title)}"></i>`;
+        const onMap = !!this.regions.centerOf(region);
+        const state = (region.hidden ? icon("fa-eye-slash", "ATLAS.manager.hidden") : "") + (onMap ? "" : icon("fa-triangle-exclamation", "ATLAS.manager.outside"));
         const button = (action, icon, title, style = "") =>
             `<button type="button" data-atlas-action="${action}" title="${localize(title)}"${style}><i class="fa-solid ${icon}"></i></button>`;
         return `
             <tr data-id="${escapeHtml(region.id)}">
-                <td><span class="globe-color-swatch" style="background:${safeColor(region.color, REGION_DEFAULTS.color)}"></span> ${name}${hidden}</td>
+                <td><span class="globe-color-swatch" style="background:${safeColor(region.color, REGION_DEFAULTS.color)}"></span> ${name}${state}</td>
                 <td class="coords">${shape}</td>
                 <td class="actions">
-                    ${button("pan-to", "fa-crosshairs", "ATLAS.manager.panTo")}
+                    ${onMap ? button("pan-to", "fa-crosshairs", "ATLAS.manager.panTo") : ""}
                     ${region.hidden ? button("toggle-hidden", "fa-eye", "ATLAS.manager.show") : button("toggle-hidden", "fa-eye-slash", "ATLAS.manager.hide")}
                     ${button("edit", "fa-pen", "ATLAS.contextMenu.edit")}
                     ${button("delete", "fa-trash", "ATLAS.contextMenu.delete", ' class="danger"')}

@@ -8,8 +8,10 @@ import { MAX_RADIUS, distanceKm, moveShape, openLine, regionGeometry } from "../
 
 const clone = data => JSON.parse(JSON.stringify(data));
 const settings = { showRegions: true, browserKeys: {} }, scenes = [];
+// Another GM comes first when Foundry has to choose one, but is somewhere else.
+const boss = { isGM: true, active: true, viewedScene: "elsewhere", isSelf: false }, me = { isGM: true, active: true, viewedScene: "s", isSelf: true };
 globalThis.game = {
-    user: { isGM: true }, users: { activeGM: { isSelf: true } }, world: { id: "w" }, modules: new Map(), scenes: { contents: scenes },
+    user: { isGM: true }, users: { getDesignatedUser: condition => [boss, me].find(condition) ?? null }, world: { id: "w" }, modules: new Map(), scenes: { contents: scenes },
     settings: { get: (_id, key) => settings[key], set: async (_id, key, value) => { settings[key] = value; } },
     i18n: { localize: key => key }
 };
@@ -154,6 +156,58 @@ test("damaged input is not saved, and a damaged record does not hide the others"
     assert.equal(Object.keys(flags.regions).length, 4);
     const id = await gm.regions.create({ shape: "circle", lng: 190, lat: 95, radius: 1e6 });
     assert.deepEqual([flags.regions[id].lng, flags.regions[id].lat, flags.regions[id].radius], [-170, 90, MAX_RADIUS]);
+});
+
+test("a region beyond the edge of the map is not saved, and the GM hears why", async () => {
+    const far = { shape: "circle", lng: 0, lat: 87.5, radius: 79 }, row = { shape: "polygon", points: [[0, 86], [20, 88], [40, 87]] };
+    const { flags, scene, client } = world({ a: { shape: "circle", lng: 0, lat: 78, radius: 200, label: "A" } }), { regions } = client();
+    const refused = async run => {
+        warnings.length = 0;
+        assert.equal(await run(), false);
+        assert.deepEqual(warnings, ["ATLAS.notification.regionOutside"]);
+    };
+    for (const shape of [far, row]) await refused(() => regions.create(shape));
+    for (const patch of [{ lat: 88 }, { lat: 88, label: "B" }]) await refused(() => regions.update("a", patch));
+    // Dragged there by its label, it goes back to its place.
+    const at = (x, y) => ({ point: { x, y } });
+    regions.onGrab(at(0, 78), { id: "a", part: "label" });
+    regions.onMouseMove(at(0, 88), []);
+    assert.ok(regions.get("a").lat > 87);
+    await refused(async () => { regions.onRelease(); await settle(); return false; });
+    assert.equal(regions.get("a").lat, 78);
+    assert.deepEqual([scene.writes.length, flags.regions.a.lat], [0, 78]);
+    // Around the pole or across the edge there is enough to see.
+    assert.equal(await regions.update("a", { lat: 88, radius: 500 }), true);
+    assert.ok(await regions.create({ ...far, radius: 300 }));
+});
+
+test("a region that got beyond the edge of the map can be hidden, brought back and deleted", async () => {
+    newWorldFolder();
+    const lost = { shape: "circle", lng: 0, lat: 88, radius: 200, label: "Lost" };
+    const { flags, client } = world({ a: lost, b: circle }), { regions, features } = client();
+    assert.deepEqual(regions.all.map(region => region.id), ["b", "a"]);
+    assert.equal(regions.centerOf(regions.get("a")), null);
+    assert.ok(features().every(f => f.properties.id === "b"));
+    assert.equal(await regions.update("a", { hidden: true }), true);
+    assert.deepEqual([Object.keys(flags.regions), regions.get("a").label], [["b"], "Lost"]);
+    assert.equal(await regions.update("a", { radius: 1000 }), true);
+    assert.ok(regions.centerOf(regions.get("a")));
+    assert.equal(await regions.delete("a"), true);
+});
+
+test("a polygon whose halves cancel each other out is saved, drawn and listed", async () => {
+    const { client } = world(), { regions, features } = client();
+    // A symmetric bow tie, and three corners on one line.
+    for (const points of [[[0, -10], [20, 10], [20, -10], [0, 10]], [[0, 10], [10, 10], [20, 10]]]) {
+        const id = await regions.create({ shape: "polygon", points, label: "X" });
+        assert.ok(regions.get(id));
+        assert.deepEqual(features().filter(f => f.properties.id === id).map(f => f.properties.part), ["fill", "border", "label"]);
+        const [lng, lat] = regions.centerOf(regions.get(id));
+        assert.ok(lng >= 0 && lng <= 20 && Math.abs(lat) <= 10.001, `${lng}, ${lat}`);
+    }
+    // The name of the bow tie lies in one of its halves, not in a corner.
+    const [lng, lat] = regionGeometry({ shape: "polygon", points: [[0, -10], [20, 10], [20, -10], [0, 10]] }).center;
+    assert.ok(Math.abs(lat) < 9 && (lng < 9 || lng > 11) && lng > 0 && lng < 20, `${lng}, ${lat}`);
 });
 
 test("players cannot write, and a failed write is reported", async () => {
@@ -363,18 +417,19 @@ test("what is left of a region that was hidden meanwhile is not shown and goes a
     const sealed = new Vault();
     await sealed.ready();
     const { flags, scene, client } = world({ a: { ...circle, label: "Late change" }, c: { label: "Late change" }, b: square }, { a: sealed.seal({ ...circle, label: "Secret" }), c: sealed.seal(circle) });
-    game.users.activeGM = { isSelf: false };
+    boss.viewedScene = "s";
     try {
         await asPlayer(async () => assert.deepEqual(client().regions.all.map(region => region.id), ["b"]));
         client();
         await settle();
         assert.equal(scene.writes.length, 0, "one GM is enough");
-        game.users.activeGM = { isSelf: true };
+        // One who looks at another scene does not count, and neither does one who left.
+        boss.viewedScene = "elsewhere";
         const { regions } = client();
         await settle();
         assert.deepEqual([scene.writes.length, Object.keys(flags.regions)], [1, ["b"]]);
         assert.equal(regions.get("a").label, "Secret");
-    } finally { game.users.activeGM = { isSelf: true }; }
+    } finally { boss.viewedScene = "elsewhere"; }
 });
 
 test("encryption: a new text every time, its length tells little, and changes are noticed", async () => {
