@@ -12,7 +12,8 @@ export const REGION_DEFAULTS = Object.freeze({
     textColor: "#ffffff", haloColor: "#000000", locked: false, journalId: null, hidden: false
 });
 export const MAX_BORDER_WIDTH = 12;
-const PREVIEW = { color: "#88aaff", fillOpacity: 0.2, borderColor: "#88aaff", borderWidth: 2, borderStyle: "dashed", textColor: "#ffffff", haloColor: "#000000" };
+// As dark as a new region: a light blue would be lost on the sea.
+const PREVIEW = { ...REGION_DEFAULTS, borderStyle: "dashed" };
 
 const feature = (geometry, properties) => ({ type: "Feature", geometry, properties });
 const number = (value, max, otherwise) => Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : otherwise;
