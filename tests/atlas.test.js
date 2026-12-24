@@ -55,7 +55,7 @@ class TestDialog extends EventTarget {
         return this.options.buttons.find(b => b.action === action).callback({}, { form });
     }
 }
-globalThis.foundry = { applications: { api: { DialogV2: TestDialog } }, utils: { deepClone: clone, debounce: fn => fn } };
+globalThis.foundry = { applications: { api: { DialogV2: TestDialog } }, utils: { deepClone: clone, debounce: fn => fn, randomID: () => "random" } };
 
 test("register world access on init, preserving trusted default", async () => {
     const hooks = {}, registered = {};

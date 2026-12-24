@@ -1,10 +1,13 @@
 // A stand-in for the few parts of the DOM that the settings window uses.
 const parts = /^([\w-]+)?((?:[.#][\w-]+|\[[\w-]+(?:="[^"]*")?\])*)$/;
 
+const entities = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+const plain = text => text.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => entities[name]);
+
 export class TestElement extends EventTarget {
     constructor(tag) {
         super();
-        Object.assign(this, { tag, parentNode: null, childNodes: [], attributes: {}, dataset: {}, className: "", type: "", hidden: false, disabled: false });
+        Object.assign(this, { tag, parentNode: null, childNodes: [], attributes: {}, dataset: {}, style: {}, className: "", type: "", hidden: false, disabled: false });
     }
 
     get children() { return this.childNodes.filter(node => node instanceof TestElement); }
@@ -56,15 +59,18 @@ export class TestElement extends EventTarget {
         this.childNodes = [];
         let place = this;
         for (const [, end, tag, attributes, text] of html.matchAll(/<(\/)?(\w+)([^>]*)>|([^<]+)/g)) {
-            if (text !== undefined) { if (text.trim()) place.append(text); continue; }
+            if (text !== undefined) { if (text.trim()) place.append(plain(text)); continue; }
             if (end) { place = place.parentNode; continue; }
             const node = document.createElement(tag);
-            for (const [, key, value = ""] of attributes.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) {
-                node.attributes[key] = value;
+            for (const [, key, raw = ""] of attributes.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) {
+                const value = node.attributes[key] = plain(raw);
                 if (key === "class") node.className = value;
-                else if (["id", "name", "type", "value"].includes(key)) node[key] = value;
+                else if (key === "checked") node.checked = true;
+                else if (key.startsWith("data-")) node.dataset[key.slice(5).replace(/-(\w)/g, (_, letter) => letter.toUpperCase())] = value;
+                else if (["id", "name", "type", "value", "min", "max"].includes(key)) node[key] = value;
             }
             place.append(node);
+            if (tag === "option" && "selected" in node.attributes) node.closest("select").value = node.value;
             if (tag !== "input") place = node;
         }
     }
