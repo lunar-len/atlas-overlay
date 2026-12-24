@@ -83,18 +83,21 @@ export class Vault {
     }
 
     // ── For the settings ──────────────────────────────────────────────
-    /** The key as a text to copy, or null if there is none. Whoever has it can read everything hidden. */
+    /**
+     * The key as a text to copy, or null if there is none. Whoever has it can read everything hidden.
+     * A world that received scenes from others has several keys. The text holds them all.
+     */
     exportKey() {
-        const { current } = this;
-        return current && `atlas-key.${current.name}.${encode(current.key)}`;
+        return [...this.keys.values()].map(({ name, key }) => `atlas-key.${name}.${encode(key)}`).join(" ") || null;
     }
 
-    /** Add a copied key, for a scene from another world or a GM on another host. False if the text is not a key. */
+    /** Add a copied text, for a scene from another world or a GM on another host. False if a part of it is not a key. */
     async importKey(text) {
-        const entry = parseKey(String(text).trim().match(/^atlas-key\.([^.]+)\.([^.]+)$/));
-        if (!entry) return false;
+        const entries = String(text).trim().split(/\s+/).map(part => parseKey(part.match(/^atlas-key\.([^.]+)\.([^.]+)$/)));
+        if (entries.includes(null)) return false;
         await this.load();
-        if (!this.keys.has(entry.name)) {
+        for (const entry of entries) {
+            if (this.keys.has(entry.name)) continue;
             try { await this._store(entry); }
             catch (error) {
                 // The world folder is out of reach. Then the key lives in this browser.
