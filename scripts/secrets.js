@@ -31,7 +31,7 @@ export class Vault {
     keys = new Map();
     loaded = false;
 
-    /** Read the keys, once per session. Only GMs have any. Wait for it before you use `state` or `exportKey()`. */
+    /** Read the keys and close their folder, once per session. Only GMs have any. Wait for it before you use `state` or `exportKey()`. */
     load() { return this._loading ??= this._read(); }
 
     /** The key for new records: the oldest one, so that all GMs use the same. */

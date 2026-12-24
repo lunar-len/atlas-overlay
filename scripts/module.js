@@ -6,6 +6,7 @@ import { LEGACY, AUTO } from "./tiles/providers.js";
 import { Path } from "./markers/index.js";
 import { addHooks } from "./hooks.js";
 import { refreshControls } from "./utils.js";
+import { vault } from "./secrets.js";
 
 import { MODULE_ID } from "./constants.js";
 // ── Settings registration ─────────────────────────────────────────────
@@ -137,6 +138,9 @@ Hooks.on("renderSettingsConfig", (app, html) => {
 Hooks.once("init", registerSettings);
 Hooks.once("setup", registerCredits);
 Hooks.once("ready", addHooks);
+// Not only when a hidden region is drawn: a world that was moved to another server
+// has an open folder with the key until a GM closes it.
+Hooks.once("ready", () => vault.load());
 
 Hooks.on("getSceneControlButtons", (controls) => {
     if (!canvas?.scene?.getFlag(MODULE_ID, "enabled")) return;

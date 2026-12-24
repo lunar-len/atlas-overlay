@@ -265,3 +265,26 @@ test("the overview is reported anew when the GM chooses it instead of a missing 
     save({ mapLocalFile: "" });
     await until(() => maps.length === 2);
 });
+
+test("the folder with the key is closed again when a GM enters a world from another server", async () => {
+    const asked = [], { user, world: before } = game;
+    foundry.applications = { apps: { FilePicker: { implementation: {
+        browse: async (_source, folder) => { asked.push(folder); return { private: false, files: [folder + "/key-abc.json"] }; },
+        configurePath: async (_source, folder, options) => { asked.push([folder, options]); }
+    } } } };
+    foundry.utils.getRoute = path => path;
+    game.world = { id: "moved" };
+    try {
+        game.user = { isGM: false };
+        await hooks.ready();
+        assert.deepEqual(asked, []);
+        const { vault } = await import("../scripts/secrets.js");
+        vault._loading = null;
+        game.user = { isGM: true };
+        await hooks.ready();
+        assert.deepEqual(asked, ["worlds/moved/atlas-overlay", ["worlds/moved/atlas-overlay", { private: true }]]);
+    } finally {
+        Object.assign(game, { user, world: before });
+        delete foundry.applications;
+    }
+});
