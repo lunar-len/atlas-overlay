@@ -1,5 +1,5 @@
 import { Marker, LABEL_PLACEMENT } from "./marker.js";
-import { showContextMenu, escapeHtml, changedFields, confirmDelete, safeColor, formatDistance } from "../utils.js";
+import { showContextMenu, escapeHtml, changedFields, confirmDelete, safeColor, refreshControls, formatDistance } from "../utils.js";
 import * as turf from "../../lib/turf/turf-bundle.js";
 import { MODULE_ID } from "../constants.js";
 const FLAG_KEY = "paths";
@@ -17,12 +17,6 @@ export class PathMarker extends Marker {
     constructor(mapMarkers) {
         super(mapMarkers);
         this.isDrawingMode = false;
-        this._escHandler = (e) => {
-            if (!this.isDrawingMode || e.target?.closest?.("input, textarea, select, [contenteditable], dialog")) return;
-            if (e.key === "Escape") this._cancelDrawing();
-            else if (e.key === "Enter") this.toggleDrawMode();
-        };
-        document.addEventListener("keydown", this._escHandler);
         this._createLayers();
     }
 
@@ -32,7 +26,6 @@ export class PathMarker extends Marker {
     }
 
     destroy() {
-        document.removeEventListener("keydown", this._escHandler);
         this._removeLayers();
         if (this.isDrawingMode) this.map?.dragPan?.enable();
         super.destroy();
@@ -136,6 +129,7 @@ export class PathMarker extends Marker {
     // ── Draw mode ─────────────────────────────────────────────────────
     toggleDrawMode() {
         if (!game.user.isGM) return;
+        if (!this.isDrawingMode) this.mapMarkers.drawing?.finishDrawing();
         this.isDrawingMode = !this.isDrawingMode;
         this.mapMarkers.wiki.refreshHover();
         if (this.isDrawingMode) {
@@ -156,16 +150,18 @@ export class PathMarker extends Marker {
             this._finalizePath();
             this.map.dragPan.enable();
         }
-        ui.controls.render();
+        refreshControls();
     }
 
-    _cancelDrawing() {
+    finishDrawing() { if (this.isDrawingMode) this.toggleDrawMode(); }
+
+    cancelDrawing() {
         this.currentPath = null;
         this.previewSource?.setData(this._emptyFC());
         this.isDrawingMode = false;
         this.mapMarkers.wiki.refreshHover();
         this.map.dragPan.enable();
-        ui.controls.render();
+        refreshControls();
     }
 
     consumesClicks() { return this.isDrawingMode; }
@@ -450,9 +446,6 @@ export class PathMarker extends Marker {
     }
 
     onContextMenu(event, features) {
-        // RMB during draw mode cancels drawing (UX shortcut equivalent to Escape)
-        if (this.isDrawingMode) { this._cancelDrawing(); return true; }
-
         const hitFeature = (features[this.pathHitLayerID] ?? [])[0]
             ?? (features[this.pathLayerID] ?? [])[0];
         if (!hitFeature || !game.user.isGM) return false;

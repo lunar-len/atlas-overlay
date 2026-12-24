@@ -2,6 +2,19 @@
 
 All notable changes to Atlas Overlay are documented here.
 
+## 0.4.0
+
+- Added regions: circles with a radius in kilometers or miles, and polygons. Each has
+  a fill, a border, a name and an optional journal entry. New tools draw, list and
+  toggle them, a right click in a region edits it or creates a marker there.
+- Regions can be hidden from players. The scene then contains only encrypted data,
+  and the key stays in the folder of the world. See **Hidden regions** in the README.
+- Journal entries are chosen from a list grouped by folder instead of typing an ID,
+  for regions and for markers.
+- Fixed: while a path is drawn, the tool now shows **Finish Path**, and Escape cancels
+  only the drawing and no longer closes other windows or opens the menu of Foundry.
+- Fixed: the buttons in the lists of markers and paths are in one row again.
+
 ## 0.3.1
 
 - One list, **Golarion Map**, replaces the settings Map Source and Map File. By

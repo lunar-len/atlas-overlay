@@ -7,11 +7,16 @@ import { PlanetLabel } from "../scripts/planet-label.js";
 import { Wiki, Custom, Path, Note, Token } from "../scripts/markers/index.js";
 import { articleUrl, canOpenWiki } from "../scripts/markers/wiki.js";
 import * as markerModule from "../scripts/markers/marker.js";
-import { openJournal } from "../scripts/utils.js";
+import { openJournal, journalFieldHtml } from "../scripts/utils.js";
 
 let access = "trusted";
 const warnings = [];
 const clone = data => JSON.parse(JSON.stringify(data));
+// Like a Collection of Foundry, it iterates over the documents, not over pairs.
+function journals(...entries) {
+    const map = new Map(entries.map(entry => [entry.id, entry]));
+    return Object.assign(map, { [Symbol.iterator]: () => map.values() });
+}
 globalThis.CONST = {
     USER_ROLES: { TRUSTED: 2 },
     TOKEN_DISPLAY_MODES: { NONE: 0, CONTROL: 10, OWNER_HOVER: 20, HOVER: 30, OWNER: 40, ALWAYS: 50 }
@@ -19,7 +24,8 @@ globalThis.CONST = {
 globalThis.game = {
     user: { role: 1, isGM: false }, world: { id: "w" },
     settings: { get: () => access },
-    i18n: { localize: key => key, format: (key, args) => key + args.name }
+    i18n: { localize: key => key, format: (key, args) => key + args.name },
+    journal: journals()
 };
 globalThis.ui = { notifications: { warn: key => warnings.push(key) } };
 globalThis.$ = value => value;
@@ -49,7 +55,7 @@ class TestDialog extends EventTarget {
         return this.options.buttons.find(b => b.action === action).callback({}, { form });
     }
 }
-globalThis.foundry = { applications: { api: { DialogV2: TestDialog } }, utils: { deepClone: clone, debounce: fn => fn } };
+globalThis.foundry = { applications: { api: { DialogV2: TestDialog } }, utils: { deepClone: clone, debounce: fn => fn, randomID: () => "random" } };
 
 test("register world access on init, preserving trusted default", async () => {
     const hooks = {}, registered = {};
@@ -823,4 +829,82 @@ test("marker, path, pin and token labels hide instead of overlapping", () => {
         assert.deepEqual(layers.get(custom.labelLayerID).layout["symbol-sort-key"], ["case", ["get", "labelOnly"], 0, 1]);
         assert.deepEqual(markerModule.labelAround(1)["text-variable-anchor-offset"].slice(0, 2), ["top", [0, 1]]);
     } finally { game.settings.get = get; }
+});
+
+test("a journal entry is chosen from a list, and a deleted one is kept", () => {
+    const before = { i18n: game.i18n, journal: game.journal };
+    const texts = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
+    const nations = { name: "Nations", ancestors: [] }, cheliax = { name: "Cheliax & Co", ancestors: [nations] };
+    try {
+        game.i18n = { lang: "en", localize: key => texts[key], format: (key, { id }) => texts[key].replace("{id}", id) };
+        game.journal = journals({ id: "j3", name: "Chapter 10", folder: cheliax }, { id: "j1", name: "Zon-Kuthon" },
+            { id: "j2", name: "Chapter 2", folder: cheliax }, { id: "j4", name: "<b>Andoran</b>", folder: nations }, { id: "j5", name: "Absalom" });
+        const html = value => journalFieldHtml({ labelText: "Journal", value });
+        const options = text => [...text.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)|<optgroup label="([^"]*)">/g)]
+            .map(([, id, selected, name, group]) => group ? [group] : [id, name, ...selected ? ["*"] : []]);
+        assert.deepEqual(options(html("j2")), [["", "None"], ["j5", "Absalom"], ["j1", "Zon-Kuthon"],
+            ["Nations"], ["j4", "&lt;b&gt;Andoran&lt;/b&gt;"], ["Nations / Cheliax &amp; Co"], ["j2", "Chapter 2", "*"], ["j3", "Chapter 10"]]);
+        // Saving another field of the marker must not drop the link.
+        assert.deepEqual(options(html('gone"')).slice(0, 2), [["", "None"], ["gone&quot;", "Deleted entry (gone&quot;)", "*"]]);
+        for (const none of [null, undefined, ""]) assert.deepEqual(options(html(none))[0], ["", "None", "*"]);
+        const form = Object.create(Custom.prototype)._buildForm({ journalId: "j1" });
+        assert.match(form, /<select name="journalId">/);
+        assert.match(form, /value="j1" selected/);
+    } finally { Object.assign(game, before); }
+});
+
+test("starting and leaving path drawing rebuilds the toolbar", () => {
+    game.user = { role: 4, isGM: true };
+    const calls = [], info = ui.notifications.info;
+    ui.controls = { render: options => calls.push(options) };
+    ui.notifications.info = () => {};
+    const path = Object.assign(Object.create(Path.prototype), { mapMarkers: { wiki: { refreshHover() {} },
+        map: { dragPan: { enable() {}, disable() {} }, getSource() {} } } });
+    try {
+        path.toggleDrawMode();
+        path.cancelDrawing();
+        // Without a reset Foundry 14 keeps the old title and icon of the tool.
+        assert.deepEqual(calls, [{ reset: true }, { reset: true }]);
+    } finally { ui.notifications.info = info; delete ui.controls; }
+});
+
+test("only one object is drawn at a time, and the keys and the right button end it", async () => {
+    const mm = Object.create(MapMarkers.prototype);
+    const log = [];
+    const drawer = name => ({ isDrawingMode: false, onContextMenu: () => log.push("menu"),
+        finishDrawing() { log.push("finish " + name); this.isDrawingMode = false; }, cancelDrawing() { log.push("cancel " + name); this.isDrawingMode = false; } });
+    const region = drawer("region"), path = Object.assign(Object.create(Path.prototype), { mapMarkers: mm, isDrawingMode: false });
+    const info = ui.notifications.info;
+    game.user = { role: 4, isGM: true };
+    Object.assign(mm, { markers: [path, region], wiki: { refreshHover() {} }, _featuresAt: () => ({}),
+        map: { dragPan: { enable() {}, disable() {} }, getSource() {} } });
+    ui.controls = { render() {} };
+    ui.notifications.info = () => {};
+    const press = (key, target) => {
+        let stopped = false;
+        mm._onKeyDown({ key, target, stopPropagation: () => { stopped = true; } });
+        return stopped;
+    };
+    const rightClick = () => mm._onContextMenu({ originalEvent: { preventDefault() {} } });
+    try {
+        assert.equal(mm.drawing, null);
+        assert.equal(press("Escape"), false, "Foundry handles the key when nothing is drawn");
+        region.isDrawingMode = true;
+        path.toggleDrawMode();
+        assert.deepEqual(log.splice(0), ["finish region"]);
+        assert.equal(mm.drawing, path);
+        // The same keys in a field of a window belong to that window.
+        assert.equal(press("Enter", { closest: () => ({}) }), false);
+        assert.equal(press("a"), false);
+        assert.equal(mm.drawing, path);
+        assert.equal(press("Enter"), true);
+        assert.equal(mm.drawing, null);
+        region.isDrawingMode = true;
+        assert.equal(press("Escape"), true);
+        region.isDrawingMode = true;
+        rightClick();
+        assert.deepEqual(log.splice(0), ["cancel region", "cancel region"]);
+        rightClick();
+        assert.deepEqual(log, ["menu"]);
+    } finally { ui.notifications.info = info; delete ui.controls; }
 });

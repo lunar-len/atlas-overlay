@@ -3,7 +3,9 @@ import { MapSession, fallbackMessage, isFallback, mapSettings, projection } from
 import { addMapInfo, registerCredits, setCurrentMap, sourceLabel } from "./map-info.js";
 import { addMapPicker } from "./map-picker.js";
 import { LEGACY, AUTO } from "./tiles/providers.js";
+import { Path } from "./markers/index.js";
 import { addHooks } from "./hooks.js";
+import { refreshControls } from "./utils.js";
 
 import { MODULE_ID } from "./constants.js";
 // ── Settings registration ─────────────────────────────────────────────
@@ -88,7 +90,7 @@ function registerSettings() {
         scope: "client", config: false, type: Boolean, default: true,
         onChange: () => {
             game.modules.get(MODULE_ID)?.mapMarkers?.refreshRegionsShown();
-            ui.controls?.render();
+            refreshControls();
         }
     });
 }
@@ -140,7 +142,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
     if (!canvas?.scene?.getFlag(MODULE_ID, "enabled")) return;
 
     const mod = game.modules.get(MODULE_ID);
-    const drawing = mod?.mapMarkers?.isPathDrawing ?? false;
+    const drawing = mod?.mapMarkers?.drawing instanceof Path;
     const is2D = mod?.mapMarkers?.is2D ?? false;
 
     // Foundry v13 introduced ApplicationV2-based SceneControls with the modern API:
@@ -155,7 +157,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
             toggle: true,
             visible: true,
             active: is2D,
-            onChange: () => { mod?.mapMarkers?.toggleProjection?.(); ui.controls.render(); }
+            onChange: () => { mod?.mapMarkers?.toggleProjection?.(); refreshControls(); }
         }
     };
 
@@ -167,7 +169,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
             icon: drawing ? "fa-solid fa-flag-checkered" : "fa-solid fa-route",
             button: true,
             visible: true,
-            onChange: () => { mod?.mapMarkers?.togglePathDraw?.(); ui.controls.render(); }
+            onChange: () => { mod?.mapMarkers?.togglePathDraw?.(); refreshControls(); }
         };
         tools["manage-markers"] = {
             name: "manage-markers",
@@ -187,7 +189,49 @@ Hooks.on("getSceneControlButtons", (controls) => {
             visible: true,
             onChange: () => mod?.mapMarkers?.showPathManager?.()
         };
+        const shape = mod?.mapMarkers?.regionTools.drawnShape;
+        tools["draw-circle"] = {
+            name: "draw-circle",
+            order: 5,
+            title: shape === "circle" ? "ATLAS.button.cancelCircle" : "ATLAS.button.drawCircle",
+            icon: "fa-regular fa-circle",
+            toggle: true,
+            visible: true,
+            active: shape === "circle",
+            onChange: () => mod?.mapMarkers?.regionTools.toggleDrawing("circle")
+        };
+        tools["draw-polygon"] = {
+            name: "draw-polygon",
+            order: 6,
+            title: shape === "polygon" ? "ATLAS.button.finishPolygon" : "ATLAS.button.drawPolygon",
+            icon: shape === "polygon" ? "fa-solid fa-flag-checkered" : "fa-solid fa-draw-polygon",
+            toggle: true,
+            visible: true,
+            active: shape === "polygon",
+            onChange: () => mod?.mapMarkers?.regionTools.toggleDrawing("polygon")
+        };
+        tools["manage-regions"] = {
+            name: "manage-regions",
+            order: 7,
+            title: "ATLAS.button.manageRegions",
+            icon: "fa-solid fa-layer-group",
+            button: true,
+            visible: true,
+            onChange: () => mod?.mapMarkers?.regionTools.showManager()
+        };
     }
+
+    // For everyone, and only on their own screen.
+    tools["toggle-regions"] = {
+        name: "toggle-regions",
+        order: 8,
+        title: "ATLAS.button.toggleRegions",
+        icon: "fa-solid fa-vector-square",
+        toggle: true,
+        visible: true,
+        active: game.settings.get(MODULE_ID, "showRegions"),
+        onChange: (_event, active) => game.settings.set(MODULE_ID, "showRegions", active)
+    };
 
     const group = {
         name: "globe-map",
@@ -227,7 +271,7 @@ Hooks.on("canvasReady", (canvas) => {
     container.id = "maplibre-container";
     session = new MapSession(container, mapSettings(), (map, lookup, view) => {
         mod.mapMarkers = new MapMarkers(map, scene, projection, lookup, view);
-        ui.controls.render();
+        refreshControls();
         return mod.mapMarkers;
     }, (state, type, prepared) => {
         // Another map was chosen, but the current one stays while something is open.
@@ -241,7 +285,7 @@ Hooks.on("canvasReady", (canvas) => {
         if (state === "failed") {
             container.remove();
             ui.notifications.error(game.i18n.localize("ATLAS.notification.mapLoadError"));
-            ui.controls.render();
+            refreshControls();
             return;
         }
         if (state === "ready" && isFallback(type, settings))

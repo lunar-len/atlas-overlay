@@ -305,6 +305,33 @@ test("a region without its key is counted and never changed, and the key can be 
     } finally { game.modules.clear(); }
 });
 
+test("the copied text opens the regions of every world that the scene came through", async () => {
+    // The first world, then a second one with a key of its own, then a third.
+    newWorldFolder();
+    const first = world().client();
+    await first.regions.create({ ...circle, label: "First", hidden: true });
+    const firstKey = vault.exportKey(), fromFirst = clone(scenes[0].getFlag("", "hiddenRegions"));
+
+    newWorldFolder();
+    const second = world().client();
+    await second.regions.create({ ...circle, label: "Second", hidden: true });
+    assert.equal(await vault.importKey(firstKey), true);
+    const both = vault.exportKey(), all = { ...fromFirst, ...clone(scenes[0].getFlag("", "hiddenRegions")) };
+
+    newWorldFolder();
+    const third = world({}, all).client();
+    await settle();
+    assert.equal(third.regions.lockedCount, 2);
+    // Half a text would open only a part, and the GM would not know why.
+    assert.equal(await vault.importKey(both.slice(0, -5)), false);
+    assert.equal(disk.files.size, 0);
+    assert.equal(await vault.importKey(both), true);
+    third.regions.loadFromScene();
+    assert.equal(third.regions.lockedCount, 0);
+    assert.deepEqual(third.regions.all.map(region => region.label).sort(), ["First", "Second"]);
+    assert.equal(disk.files.size, 2);
+});
+
 test("a key that another GM has just made is found without a reload", async () => {
     newWorldFolder();
     const { scene, client } = world(), { regions } = client();

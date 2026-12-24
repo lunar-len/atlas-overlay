@@ -36,24 +36,29 @@ export class MapMarkers {
         this.wiki = new Marker.Wiki(this);
         // The regions come first, so everything else is drawn over them.
         this.regions = new Marker.Region(this);
+        this.regionTools = new Marker.RegionTools(this);
         this.markers = [
             this.regions,
             new Marker.Token(this),
             new Marker.Note(this),
             new Marker.Ping(this),
             new Marker.Path(this),
+            this.regionTools,
             new Marker.Custom(this),
             this.wiki,
         ];
 
         this._addMapListeners();
         this._addFoundryHooks();
+        this._onKeyDown = this._onKeyDown.bind(this);
+        document.addEventListener("keydown", this._onKeyDown);
         if (!view) this._setInitialView();
         this._updateVisibility();
         this._loadPersisted();
     }
 
     destroy() {
+        document.removeEventListener("keydown", this._onKeyDown);
         this.dialogs.closeAll();
         if (this._moveRAF != null) { cancelAnimationFrame(this._moveRAF); this._moveRAF = null; }
         if (this._foundryCanvasEl) {
@@ -71,12 +76,12 @@ export class MapMarkers {
     get width() { return this.scene.width * (1 + 2 * this.padding) - this.scene.grid.sizeX; }
     get height() { return this.scene.height * (1 + 2 * this.padding); }
 
-    get isPathDrawing() {
-        return this.markers.find(m => m instanceof Marker.Path)?.isDrawingMode ?? false;
-    }
+    get custom() { return this.markers.find(m => m instanceof Marker.Custom); }
 
-    // Any kind of drawing. The mouse then belongs to the marker with `isDrawingMode`.
-    get isDrawing() { return this.markers.some(m => m.isDrawingMode); }
+    // The marker that draws, if any. The mouse then belongs to it. There is never
+    // more than one: whoever starts to draw first ends the drawing of the other.
+    get drawing() { return this.markers.find(m => m.isDrawingMode) ?? null; }
+    get isDrawing() { return !!this.drawing; }
 
     // ── Coordinate helpers ────────────────────────────────────────────
     sceneToLngLat(x, y) {
@@ -128,7 +133,7 @@ export class MapMarkers {
     }
 
     showMarkerManager() {
-        this.markers.find(m => m instanceof Marker.Custom)?.showManager?.();
+        this.custom?.showManager?.();
     }
 
     showPathManager() {
@@ -162,6 +167,16 @@ export class MapMarkers {
     }
 
     // ── Primary event dispatch ────────────────────────────────────────
+    // Escape and Enter end the drawing. Foundry listens on the window and would
+    // also close every open window on Escape, or open the main menu.
+    _onKeyDown(event) {
+        if (!this.drawing || !["Escape", "Enter"].includes(event.key)) return;
+        if (event.target?.closest?.("input, textarea, select, [contenteditable], dialog")) return;
+        event.stopPropagation();
+        if (event.key === "Escape") this.drawing.cancelDrawing();
+        else this.drawing.finishDrawing({ atMouse: true });
+    }
+
     _onMapClick(event) {
         // Let a marker consume all clicks (e.g. PathMarker in draw mode)
         for (const m of this.markers) {
@@ -229,8 +244,8 @@ export class MapMarkers {
 
     _onContextMenu(event) {
         event.originalEvent.preventDefault();
-        // While drawing, RMB cancels — let the marker that draws intercept first.
-        if (this.markers.find(m => m.isDrawingMode)?.onContextMenu(event, {})) return;
+        // While drawing, RMB cancels, whatever is under the mouse.
+        if (this.drawing) { this.drawing.cancelDrawing(); return; }
         const grouped = this._featuresAt(event.point);
         for (const m of this.markers) {
             if (m.onContextMenu?.(event, grouped)) break;
@@ -254,8 +269,7 @@ export class MapMarkers {
 
     /** True if a custom-marker icon or label is rendered under the given screen point. */
     isOverCustomMarker(point) {
-        const custom = this.markers.find(m => m instanceof Marker.Custom);
-        const ids = (custom?.layerIDs ?? []).filter(id => this.map.getLayer(id));
+        const ids = (this.custom?.layerIDs ?? []).filter(id => this.map.getLayer(id));
         if (!ids.length) return false;
         return this.map.queryRenderedFeatures(point, { layers: ids }).length > 0;
     }
@@ -269,11 +283,10 @@ export class MapMarkers {
 
     // ── Load persisted data ───────────────────────────────────────────
     async _loadPersisted() {
-        const custom = this.markers.find(m => m instanceof Marker.Custom);
         const path = this.markers.find(m => m instanceof Marker.Path);
         this.regions.loadFromScene();
         path?.loadFromScene?.();
-        await custom?.loadFromScene?.();
+        await this.custom?.loadFromScene?.();
     }
 
     // ── Exposed API ───────────────────────────────────────────────────
