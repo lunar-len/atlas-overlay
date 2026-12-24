@@ -25,10 +25,11 @@ const borderStyle = ({ borderColor, borderWidth, borderStyle }) => ({
  * no windows and no drawing mode. Those use the methods below through
  * `mapMarkers.regions`.
  *
- * A record is a plain object. Later records are drawn over earlier ones.
+ * A record is a plain object. Smaller regions are drawn over larger ones, so that
+ * each can be seen and clicked.
  *
  *   id            string, given by create()
- *   shape         "circle" or "polygon", never changes
+ *   shape         "circle" or "polygon"
  *   lng, lat      circle: the center
  *   radius        circle: kilometers along the surface, up to MAX_RADIUS
  *   points        polygon: [[lng, lat], …], three or more, without repeating the first.
@@ -58,7 +59,7 @@ export class RegionMarker extends Marker {
     }
 
     // ── For windows and tools ─────────────────────────────────────────
-    /** All records in drawing order, with every field filled in. Do not change them. */
+    /** All records, the largest first, with every field filled in. Do not change them. */
     get all() { return this.data; }
     get(id) { return this.data.find(region => region.id === id) ?? null; }
 
@@ -67,7 +68,7 @@ export class RegionMarker extends Marker {
      * The record needs `shape` and its geometry, the rest comes from REGION_DEFAULTS.
      */
     async create(record) {
-        const region = { ...REGION_DEFAULTS, ...cleanShape(record), id: crypto.randomUUID() };
+        const region = { ...REGION_DEFAULTS, ...cleanShape(record), id: foundry.utils.randomID() };
         if (!isShape(region) || !(await this.store.create(region))) return false;
         // Nobody should draw a region and see nothing.
         if (this.mapMarkers && !this.shown) await this.setShown(true);
@@ -184,7 +185,9 @@ export class RegionMarker extends Marker {
     }
 
     loadFromScene() {
-        this.data = this.store.read().map(record => ({ ...REGION_DEFAULTS, ...record }));
+        // The size gives every client the same order. Damaged records are left out.
+        this.data = this.store.read().map(record => ({ region: { ...REGION_DEFAULTS, ...record }, area: regionGeometry(record)?.area }))
+            .filter(({ area }) => area).sort((a, b) => b.area - a.area || (a.region.id < b.region.id ? -1 : 1)).map(({ region }) => region);
         // A drag goes on when someone else saves a region at the same time.
         const moving = this.dragging.shape && this.get(this.dragging.id);
         if (moving) Object.assign(moving, this.dragging.shape);

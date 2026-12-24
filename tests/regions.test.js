@@ -13,17 +13,30 @@ globalThis.game = {
 };
 const warnings = [];
 globalThis.ui = { notifications: { warn: key => warnings.push(key), info() {}, error() {} } };
-globalThis.foundry = { utils: {
-    deepClone: clone, hasProperty: (object, path) => path.split(".").reduce((value, key) => value?.[key], object) !== undefined
+class ForcedDeletion {}
+let ids = 0;
+globalThis.foundry = { data: { operators: { ForcedDeletion } }, utils: {
+    deepClone: clone, randomID: () => "id" + ids++,
+    hasProperty: (object, path) => path.split(".").reduce((value, key) => value?.[key], object) !== undefined
 } };
+// Foundry merges nested objects and replaces everything else, arrays too.
+function merge(target, changes) {
+    for (const [key, value] of Object.entries(changes)) {
+        if (value instanceof ForcedDeletion) delete target[key];
+        else if (value?.constructor === Object) merge(target[key] ??= {}, value);
+        else target[key] = clone(value);
+    }
+}
 
 // A scene that tells every open map about a change, as Foundry does.
 function world(regions) {
-    const hooks = [], flags = { regions, "custom-markers": [{ id: "m" }], paths: [{ id: "p" }] };
-    const scene = { id: "s", getFlag: (_id, key) => flags[key], async setFlag(_id, key, value) {
+    const hooks = [], flags = { "custom-markers": [{ id: "m" }], paths: [{ id: "p" }], ...regions && { regions } };
+    const scene = { id: "s", writes: [], getFlag: (_id, key) => flags[key], async update(changes) {
+        scene.writes.push(changes);
         await Promise.resolve();
-        flags[key] = clone(value);
-        for (const fn of hooks) fn(scene, { flags: { "atlas-overlay": { [key]: value } } });
+        if (scene.offline) throw Error("offline");
+        merge({ flags: { "atlas-overlay": flags } }, changes);
+        for (const fn of hooks) fn(scene, changes);
     } };
     const client = () => {
         const layers = new Map([["ocean", { id: "ocean", type: "fill", source: "golarion" }], ["names", { id: "names", type: "symbol", source: "golarion" }]]);
@@ -47,28 +60,31 @@ const circle = { shape: "circle", lng: 10, lat: 50, radius: 100 };
 const square = { shape: "polygon", points: [[0, 0], [10, 0], [10, 10], [0, 10]] };
 
 test("regions are created, changed and deleted for every client, other data stays", async () => {
-    const { flags, client } = world(undefined), gm = client(), player = client();
+    const { flags, scene, client } = world(), gm = client(), other = client(), player = client();
     const before = clone([flags.paths, flags["custom-markers"]]);
     let changes = 0;
     player.mapMarkers.markers.push({ onRegionsChanged: () => changes++ });
     assert.deepEqual(gm.regions.all, []);
 
     const id = await gm.regions.create({ ...circle, label: "Shadow Court" });
-    assert.deepEqual(flags.regions, [{ ...REGION_DEFAULTS, ...circle, label: "Shadow Court", id }]);
-    assert.deepEqual(player.regions.get(id), flags.regions[0]);
+    assert.deepEqual(flags.regions, { [id]: { ...REGION_DEFAULTS, ...circle, label: "Shadow Court" } });
+    assert.deepEqual(player.regions.get(id), { ...flags.regions[id], id });
     assert.equal(changes, 1);
-    const second = await gm.regions.create(square);
-    assert.deepEqual(player.regions.all.map(region => region.id), [id, second]);
+    const second = await other.regions.create(square);
+    // The order depends on the size, not on who came first.
+    for (const { regions } of [gm, player]) assert.deepEqual(regions.all.map(region => region.id), [second, id]);
 
-    // Two quick changes do not overwrite each other.
-    await Promise.all([gm.regions.update(id, { radius: 150 }), gm.regions.update(id, { color: "#112233" })]);
-    assert.equal(player.regions.get(id).radius, 150);
-    assert.equal(player.regions.get(id).color, "#112233");
-    assert.equal(player.regions.get(id).label, "Shadow Court");
+    // Two GMs change one region at once, and each sends only what changed.
+    await Promise.all([gm.regions.update(id, { radius: 150 }), other.regions.update(id, { color: "#112233" })]);
+    assert.deepEqual(scene.writes.at(-1), { flags: { "atlas-overlay": { regions: { [id]: { color: "#112233" } } } } });
+    assert.deepEqual(player.regions.get(id), { ...REGION_DEFAULTS, ...circle, label: "Shadow Court", radius: 150, color: "#112233", id });
 
     assert.equal(await gm.regions.delete(id), true);
+    assert.deepEqual(Object.keys(flags.regions), [second]);
     assert.equal(player.regions.get(id), null);
-    assert.equal(await gm.regions.update(id, { label: "Late" }), false);
+    // A late change must not bring back a part of a deleted region.
+    assert.equal(await other.regions.update(id, { label: "Late" }), false);
     assert.equal(warnings.at(-1), "ATLAS.notification.removed");
+    assert.deepEqual(Object.keys(flags.regions), [second]);
     assert.deepEqual([flags.paths, flags["custom-markers"]], before);
 });

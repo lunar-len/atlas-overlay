@@ -39,17 +39,25 @@ export class Marker {
                 Object.assign(records[index], patch);
             }
             await scene.setFlag(MODULE_ID, flag, records);
-            if (operation === "create" && this.mapMarkers?.isFar)
-                ui.notifications.info(game.i18n.localize("ATLAS.notification.zoomIn"));
+            if (operation === "create") this.reportCreated();
             return true;
         };
         this._write = (this._write ?? Promise.resolve()).then(commit).catch(error => {
-            console.error(`[${MODULE_ID}] Failed to update ${flag}`, error);
-            ui.notifications.error(game.i18n.localize("ATLAS.notification.saveFailed"));
-            if (this.mapMarkers) this.loadFromScene();
+            this.reportFailedWrite(flag, error);
             return false;
         });
         return this._write;
+    }
+
+    reportFailedWrite(flag, error) {
+        console.error(`[${MODULE_ID}] Failed to update ${flag}`, error);
+        ui.notifications.error(game.i18n.localize("ATLAS.notification.saveFailed"));
+        if (this.mapMarkers) this.loadFromScene();
+    }
+
+    // A new object is hidden when the map is zoomed far out.
+    reportCreated() {
+        if (this.mapMarkers?.isFar) ui.notifications.info(game.i18n.localize("ATLAS.notification.zoomIn"));
     }
 
     destroy() {

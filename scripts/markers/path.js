@@ -140,7 +140,7 @@ export class PathMarker extends Marker {
         this.mapMarkers.wiki.refreshHover();
         if (this.isDrawingMode) {
             this.currentPath = {
-                id: crypto.randomUUID(),
+                id: foundry.utils.randomID(),
                 label: null,
                 points: [],
                 totalDistance: 0,
