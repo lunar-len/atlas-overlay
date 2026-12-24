@@ -54,7 +54,7 @@ Existing scenes must keep working. Ask the maintainer before changing a shape be
 | Scene flag | `enabled` | Boolean |
 | Scene flag | `custom-markers` | Array of records with `id`, `lng`, `lat` and style fields |
 | Scene flag | `paths` | Array of records with `id`, `points`, `totalDistance` in kilometers and style fields |
-| Scene flag | `regions` | Array of records, later ones drawn on top. The comment above `RegionMarker` in `scripts/markers/region.js` lists the fields. `radius` in kilometers |
+| Scene flag | `regions` | Object of records with their ids as keys, so that Foundry merges the changes of several GMs. The comment above `RegionMarker` in `scripts/markers/region.js` lists the fields. `radius` in kilometers |
 | Token and Note flags | `iconScale`, `labelScale` | Multiplier from 0.01 to 2 |
 | World settings | `mapSource`, `mapProxy`, `mapLocalFile`, `wikiAccess`, `pathStyle`, `distanceUnits` | See `scripts/module.js` |
 | Hidden client setting | `showRegions` | Boolean. Whether this user sees the regions |

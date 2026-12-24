@@ -8,6 +8,7 @@ const STEPS = 360;
 const RAD = Math.PI / 180;
 // The edge of the map, about 85° north and south. MapLibre draws nothing beyond.
 const EDGE = Math.PI;
+const EARTH = 6371.0088;
 
 export const wrapLng = lng => ((lng + 180) % 360 + 360) % 360 - 180;
 // The copy of a meridian that is closest to another one, so 179° and -179° are neighbors.
@@ -93,6 +94,15 @@ function crossings(ring, y) {
     }).sort((a, b) => a - b);
 }
 
+// Square kilometers on the planet. sin(latitude) is tanh(y) on the flat map.
+function areaOf(ring) {
+    const depth = y => Math.log(Math.cosh(y));
+    return Math.abs(ring.reduce((sum, [x2, y2], i) => {
+        const [x1, y1] = ring.at(i - 1), rise = y2 - y1;
+        return sum + (x2 - x1) * RAD * (Math.abs(rise) < 1e-6 ? Math.tanh(y1) : (depth(y2) - depth(y1)) / rise);
+    }, 0)) * EARTH ** 2;
+}
+
 // The middle of the area, or the widest place nearby if that lies outside.
 function middle(ring) {
     let area = 0, x = 0, y = 0;
@@ -121,7 +131,8 @@ function middle(ring) {
 
 /**
  * What to draw for a circle or a polygon, or null if the record is damaged.
- * @returns {{fill: object, border: object, center: [number, number]} | null} two GeoJSON geometries and the place of the label
+ * @returns {{fill: object, border: object, center: [number, number], area: number} | null} two GeoJSON
+ *   geometries, the place of the label and the size in square kilometers
  */
 export function regionGeometry(record) {
     if (!isShape(record)) return null;
@@ -129,8 +140,8 @@ export function regionGeometry(record) {
     // Once around the planet: the shape holds a pole. Close it along the pole.
     const end = nearLng(first[0], line.at(-1)[0]);
     const pole = Math.sign(record.shape === "circle" ? record.lat : line.reduce((sum, [, y]) => sum + y, 0)) || 1;
-    const around = end !== first[0] ? [[end, first[1]], [end, 2 * EDGE * pole], [first[0], 2 * EDGE * pole]] : [];
-    const ring = cutRing(cutRing([...line, ...around], 1), -1);
+    const around = end !== first[0] ? [[end, first[1]], [end, 4 * EDGE * pole], [first[0], 4 * EDGE * pole]] : [];
+    const whole = [...line, ...around], ring = cutRing(cutRing(whole, 1), -1);
     if (ring.length < 3) return null;
     // Begin and end in the middle of an edge, where the joint is invisible.
     const [x, y] = line[1], half = [(first[0] + x) / 2, (first[1] + y) / 2];
@@ -139,7 +150,8 @@ export function regionGeometry(record) {
     return {
         fill: { type: "Polygon", coordinates: [[...ring, ring[0]].map(toLngLat)] },
         border: { type: "MultiLineString", coordinates: border.map(part => part.map(toLngLat)) },
-        center: [wrapLng(center[0]), center[1]]
+        center: [wrapLng(center[0]), center[1]],
+        area: areaOf(whole)
     };
 }
 

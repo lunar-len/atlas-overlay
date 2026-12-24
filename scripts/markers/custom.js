@@ -276,7 +276,7 @@ export class CustomMarker extends Marker {
                     callback: async (html) => {
                         const d = this._readForm(html);
                         if (!(await this._confirmIfInvisible(d))) return;
-                        d.id = crypto.randomUUID();
+                        d.id = foundry.utils.randomID();
                         d.lng = lngLat.lng;
                         d.lat = lngLat.lat;
                         await this.commitRecord(FLAG_KEY, d.id, d, "create");
