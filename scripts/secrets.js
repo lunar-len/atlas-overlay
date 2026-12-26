@@ -1,8 +1,5 @@
 import { hash, secretbox } from "../lib/tweetnacl/tweetnacl-bundle.js";
-import { MODULE_ID } from "./constants.js";
-
-// Scene flags with sealed records, { <id of the record>: <text> }.
-export const SEALED_FLAGS = ["hiddenRegions"];
+import { MODULE_ID, STORED } from "./constants.js";
 
 const encode = bytes => btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(""));
 const decode = text => Uint8Array.from(atob(text), char => char.charCodeAt(0));
@@ -46,7 +43,7 @@ export class Vault {
      */
     get state() {
         if (this.keys.size) return "ready";
-        const sealed = game.scenes.contents.some(scene => SEALED_FLAGS.some(flag => Object.keys(scene.getFlag(MODULE_ID, flag) ?? {}).length));
+        const sealed = game.scenes.contents.some(scene => Object.values(STORED).some(({ sealed }) => Object.keys(scene.getFlag(MODULE_ID, sealed) ?? {}).length));
         return sealed ? "missing" : "none";
     }
 
@@ -162,7 +159,7 @@ export class Vault {
         this.loaded = true;
     }
 
-    _changed() { game.modules.get(MODULE_ID)?.mapMarkers?.regions?.loadFromScene(); }
+    _changed() { game.modules.get(MODULE_ID)?.mapMarkers?.loadStored(); }
 }
 
 export const vault = new Vault();

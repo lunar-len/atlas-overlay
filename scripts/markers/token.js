@@ -3,6 +3,7 @@ import { ItemMarker } from "./item.js";
 import { MODULE_ID } from "../constants.js";
 export class TokenMarker extends ItemMarker {
     get type() { return "token"; }
+    get kind() { return "tokens"; }
     get sceneItems() { return new Set(this.scene.tokens.map(t => t.id)); }
 
     getItem(id) { return this.scene.tokens.get(id); }

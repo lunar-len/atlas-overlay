@@ -1,12 +1,14 @@
 import { Marker, labelAround } from "./marker.js";
 import { canReadJournal, openJournal, journalFieldHtml, showContextMenu, scaleFieldHtml, wireScaleSliders, percentToScale, clampScaleValue, escapeHtml, changedFields, confirmDelete, safeColor } from "../utils.js";
+import { canHide, hiddenIconHtml, hideButtonHtml, hideFieldHtml, keyButton, labelLines, lockedNoteHtml } from "../hiding.js";
 import { MODULE_ID } from "../constants.js";
-const FLAG_KEY = "custom-markers";
 const DEFAULT_ICON_KEY = "custom-default-circle";
 const DEFAULT_COLOR = "#e0b040";
 const DEFAULT_TEXT_COLOR = "#ffffff";
 const DEFAULT_HALO_COLOR = "#000000";
 const MAX_ICON_PX = 48;
+// Like a hidden token in Foundry. Only GMs have such markers on their map.
+const HIDDEN_OPACITY = ["case", ["get", "hidden"], 0.5, 1];
 
 /**
  * Persistent user-placed markers on the globe.
@@ -31,6 +33,7 @@ export class CustomMarker extends Marker {
     }
 
     // ── Source / Layer IDs ────────────────────────────────────────────
+    get kind() { return "markers"; }
     get sourceID() { return "custom-source"; }
     get source() { return this.map?.getSource(this.sourceID); }
     // Default-circle markers (SDF, tintable) and uploaded-image markers (raster)
@@ -79,6 +82,7 @@ export class CustomMarker extends Marker {
                     "icon-ignore-placement": true,
                 },
                 paint: {
+                    "icon-opacity": HIDDEN_OPACITY,
                     "icon-color": ["coalesce", ["get", "color"], DEFAULT_COLOR],
                     "icon-halo-color": ["coalesce", ["get", "haloColor"], DEFAULT_HALO_COLOR],
                     "icon-halo-width": 1.5
@@ -95,7 +99,8 @@ export class CustomMarker extends Marker {
                     "icon-size": this._iconSizeExpr(),
                     "icon-allow-overlap": true,
                     "icon-ignore-placement": true,
-                }
+                },
+                paint: { "icon-opacity": HIDDEN_OPACITY }
             });
         }
         if (!this.labelSource) {
@@ -157,7 +162,7 @@ export class CustomMarker extends Marker {
 
     // ── Persistence ───────────────────────────────────────────────────
     async loadFromScene() {
-        this.data = foundry.utils.deepClone(this.scene.getFlag(MODULE_ID, FLAG_KEY) ?? []);
+        this.data = this.store.read();
         // Keep a pending drag separate from scene snapshots received mid-gesture.
         if (this.dragging.position) {
             const moving = this.data.find(d => d.id === this.dragging.id);
@@ -180,6 +185,7 @@ export class CustomMarker extends Marker {
                 geometry: { type: "Point", coordinates: [d.lng, d.lat] },
                 properties: {
                     id: d.id,
+                    hidden: !!d.hidden,
                     imageKey: this._iconKey(d.icon),
                     hasImage: !!d.icon,   // routes to the raster vs SDF icon layer
                     color: d.color ?? DEFAULT_COLOR,
@@ -190,7 +196,8 @@ export class CustomMarker extends Marker {
         this.source?.setData({ type: "FeatureCollection", features: this.features });
 
         this.labelFeatures = this.data
-            .filter(d => d.label && (d.showLabel !== false))
+            .map(d => ({ ...d, label: labelLines(d, d.showLabel !== false && d.label) }))
+            .filter(d => d.label)
             .map(d => ({
                 type: "Feature",
                 geometry: { type: "Point", coordinates: [d.lng, d.lat] },
@@ -279,7 +286,7 @@ export class CustomMarker extends Marker {
                         d.id = foundry.utils.randomID();
                         d.lng = lngLat.lng;
                         d.lat = lngLat.lat;
-                        await this.commitRecord(FLAG_KEY, d.id, d, "create");
+                        return (!d.hidden || await canHide(this.mapMarkers)) && this.store.create(d);
                     }
                 }
             },
@@ -308,7 +315,7 @@ export class CustomMarker extends Marker {
                         const patch = changedFields(initial, updates);
                         if (!Object.keys(patch).length) return;
                         if (!(await this._confirmIfInvisible(updates, id))) return;
-                        await this.commitRecord(FLAG_KEY, id, patch);
+                        return (!patch.hidden || await canHide(this.mapMarkers)) && this.store.update(id, patch);
                     }
                 }
             },
@@ -327,14 +334,15 @@ export class CustomMarker extends Marker {
             const ok = await confirmDelete(this.mapMarkers.dialogs, `marker:${id}`, marker.label || game.i18n.localize("ATLAS.manager.unnamedMarker"));
             if (!ok) return false;
         }
-        return this.commitRecord(FLAG_KEY, id, null, "delete");
+        return this.store.delete(id);
     }
 
     // ── Manager dialog ────────────────────────────────────────────────
     _managerContent() {
+        const missing = lockedNoteHtml(this.lockedCount);
         const rowsHtml = this.data.length
             ? this.data.map(d => this._renderManagerRow(d)).join("")
-            : `<p class="globe-manager-empty">${game.i18n.localize("ATLAS.manager.noMarkers")}</p>`;
+            : missing ? "" : `<p class="globe-manager-empty">${game.i18n.localize("ATLAS.manager.noMarkers")}</p>`;
         const tableHtml = this.data.length ? `
             <table class="globe-manager-table">
                 <thead>
@@ -347,7 +355,7 @@ export class CustomMarker extends Marker {
                 <tbody>${rowsHtml}</tbody>
             </table>
         ` : rowsHtml;
-        return tableHtml;
+        return missing + tableHtml;
     }
 
     showManager() {
@@ -355,7 +363,7 @@ export class CustomMarker extends Marker {
         this.mapMarkers.dialogs.open("manager:markers", {
             title: game.i18n.localize("ATLAS.manager.markersTitle"),
             content,
-            buttons: { close: { label: game.i18n.localize("ATLAS.manager.close") } },
+            buttons: { key: keyButton(this.mapMarkers), close: { label: game.i18n.localize("ATLAS.manager.close") } },
             default: "close",
             width: 520,
             render: (html, dlg) => this._wireManagerActions(html, dlg)
@@ -372,10 +380,11 @@ export class CustomMarker extends Marker {
             : `<span class="globe-color-swatch" style="background:${safeColor(d.color, DEFAULT_COLOR)}"></span>`;
         return `
             <tr data-id="${escapeHtml(d.id)}">
-                <td>${swatch} ${name}</td>
+                <td>${swatch} ${name}${hiddenIconHtml(d)}</td>
                 <td class="coords">${coords}</td>
                 <td class="actions">
                     <button type="button" data-atlas-action="pan-to" title="${game.i18n.localize("ATLAS.manager.panTo")}"><i class="fa-solid fa-crosshairs"></i></button>
+                    ${hideButtonHtml(d)}
                     <button type="button" data-atlas-action="edit" title="${game.i18n.localize("ATLAS.contextMenu.edit")}"><i class="fa-solid fa-pen"></i></button>
                     <button type="button" data-atlas-action="delete" title="${game.i18n.localize("ATLAS.contextMenu.delete")}" class="danger"><i class="fa-solid fa-trash"></i></button>
                 </td>
@@ -395,14 +404,17 @@ export class CustomMarker extends Marker {
             if (!marker) return;
             const action = btn.dataset.atlasAction;
             if (action === "pan-to") {
-                this.panBeside(dlg, [marker.lng, marker.lat]);
+                if (!this.shown) await this.setShown(true);
+                if (this.mapMarkers) this.panBeside(dlg, [marker.lng, marker.lat]);
+            } else if (action === "toggle-hidden") {
+                if (marker.hidden || await canHide(this.mapMarkers)) await this.store.update(id, { hidden: !marker.hidden });
             } else if (action === "edit") {
                 this.showEditDialog(id);
             } else if (action === "delete") {
                 const removed = await this.deleteMarker(id);
                 if (removed) row.remove();
                 if (!this.data.length) {
-                    $html.find(".globe-manager").html(`<p class="globe-manager-empty">${game.i18n.localize("ATLAS.manager.noMarkers")}</p>`);
+                    $html.find(".globe-manager").html(this._managerContent());
                 }
             }
         });
@@ -455,6 +467,7 @@ export class CustomMarker extends Marker {
                     <input name="locked" type="checkbox" ${locked ? "checked" : ""} />
                     <label>${game.i18n.localize("ATLAS.dialog.newMarker.locked")}</label>
                 </div>
+                ${hideFieldHtml(existing?.hidden, "journalHint")}
                 <div class="form-group">
                     <label>${game.i18n.localize("ATLAS.dialog.newMarker.icon")}</label>
                     <div class="globe-filepicker">
@@ -496,6 +509,7 @@ export class CustomMarker extends Marker {
             showLabel: html.find('[name="showLabel"]').prop("checked"),
             hideIcon: html.find('[name="hideIcon"]').prop("checked"),
             locked: html.find('[name="locked"]').prop("checked"),
+            hidden: html.find('[name="hidden"]').prop("checked"),
             iconScale: percentToScale(html.find('[name="iconScale"]').val()),
             labelScale: percentToScale(html.find('[name="labelScale"]').val()),
             journalId: html.find('[name="journalId"]').val() || null,
@@ -523,14 +537,8 @@ export class CustomMarker extends Marker {
 
     // ── Live sync ─────────────────────────────────────────────────────
     addFoundryHooks() {
-        // Custom markers live in scene flags. When the GM adds/edits/deletes one,
-        // setFlag fires `updateScene` on every client — reload so players (and the
-        // GM's other windows) see the change without re-entering the scene.
-        this.mapMarkers.addFoundryHook("updateScene", (scene, changes) => {
-            if (scene.id !== this.scene.id) return;
-            if (!foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.${FLAG_KEY}`)) return;
-            this.loadFromScene();
-        });
+        // Players and the GM's other windows see a change without re-entering the scene.
+        this.store.watch(() => this.loadFromScene());
     }
 
     // ── Event handlers ────────────────────────────────────────────────
@@ -593,7 +601,7 @@ export class CustomMarker extends Marker {
         if (!this.dragging.id) return;
         if (this.dragging.active) {
             const { id, lng, lat } = this.data.find(d => d.id === this.dragging.id) ?? {};
-            if (id) this.commitRecord(FLAG_KEY, id, { lng, lat });
+            if (id) this.store.update(id, { lng, lat });
         }
         this.dragging = { id: null, startPoint: null, active: false };
         this.map.dragPan.enable();

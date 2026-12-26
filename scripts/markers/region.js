@@ -1,9 +1,7 @@
 import { Marker, LABEL_PLACEMENT } from "./marker.js";
-import { RegionStore } from "../regions/store.js";
 import { cleanShape, isShape, moveShape, openLine, regionGeometry } from "../regions/geometry.js";
-import { vault } from "../secrets.js";
+import { labelLines } from "../hiding.js";
 import { safeColor } from "../utils.js";
-import { MODULE_ID } from "../constants.js";
 
 /** What a new region gets for every field that `create()` does not receive. */
 export const REGION_DEFAULTS = Object.freeze({
@@ -58,7 +56,6 @@ const borderStyle = ({ borderColor, borderWidth, borderStyle }) => ({
 export class RegionMarker extends Marker {
     constructor(mapMarkers) {
         super(mapMarkers);
-        this.store = new RegionStore(this);
         this._createLayers();
     }
 
@@ -79,10 +76,7 @@ export class RegionMarker extends Marker {
      */
     async create(record) {
         const region = { ...REGION_DEFAULTS, ...cleanShape(record), id: foundry.utils.randomID() };
-        if (!isShape(region) || !this._isOnMap(region) || !(await this.store.create(region))) return false;
-        // Nobody should draw a region and see nothing.
-        if (this.mapMarkers && !this.shown) await this.setShown(true);
-        return region.id;
+        return isShape(region) && this._isOnMap(region) && await this.store.create(region) && region.id;
     }
 
     /** Save some fields of a region. Pass only those that changed. */
@@ -100,9 +94,6 @@ export class RegionMarker extends Marker {
         ui.notifications.warn(game.i18n.localize("ATLAS.notification.regionOutside"));
         return false;
     }
-
-    /** How many hidden regions of this scene the GM cannot read, because the key is missing. */
-    get lockedCount() { return vault.loaded ? this.store.locked : 0; }
 
     /** Delete a region without a question. */
     delete(id) { return this.store.delete(id); }
@@ -139,11 +130,8 @@ export class RegionMarker extends Marker {
     /** Where the label is, for example to move the camera there. Null if the map cannot show the region. */
     centerOf(region) { return regionGeometry(region)?.center ?? null; }
 
-    // ── On and off, for this user only ────────────────────────────────
-    get shown() { return game.settings.get(MODULE_ID, "showRegions") !== false; }
-    setShown(shown) { return game.settings.set(MODULE_ID, "showRegions", shown); }
-
     // ── Source / Layer IDs ────────────────────────────────────────────
+    get kind() { return "regions"; }
     get sourceID() { return "region-source"; }
     get previewSourceID() { return "region-preview-source"; }
     // The label comes first: it is on top and the part that can be dragged.
@@ -190,8 +178,7 @@ export class RegionMarker extends Marker {
         })];
         const border = borderStyle(region);
         if (border.borderWidth) features.push(feature(geometry.border, { id, part: "border", ...border }));
-        // The GM has to see at once what the players do not.
-        const label = [region.showLabel && region.label, region.hidden && game.i18n.localize("ATLAS.region.hidden")].filter(Boolean).join("\n");
+        const label = labelLines(region, region.showLabel && region.label);
         if (label) features.push(feature({ type: "Point", coordinates: geometry.center }, {
             id, part: "label", label,
             textColor: safeColor(region.textColor, REGION_DEFAULTS.textColor), haloColor: safeColor(region.haloColor, REGION_DEFAULTS.haloColor)

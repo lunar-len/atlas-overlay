@@ -1,5 +1,6 @@
 import { SceneDialogs } from "./dialogs.js";
 import { PlanetLabel } from "./planet-label.js";
+import { refreshVisibility } from "./visibility.js";
 import * as Marker from "./markers/index.js";
 
 // Below this zoom the map itself draws no cities, only names of large regions.
@@ -54,7 +55,8 @@ export class MapMarkers {
         document.addEventListener("keydown", this._onKeyDown);
         if (!view) this._setInitialView();
         this._updateVisibility();
-        this._loadPersisted();
+        this._applyVisibility();
+        this.loadStored();
     }
 
     destroy() {
@@ -77,6 +79,8 @@ export class MapMarkers {
     get height() { return this.scene.height * (1 + 2 * this.padding); }
 
     get custom() { return this.markers.find(m => m instanceof Marker.Custom); }
+    get path() { return this.markers.find(m => m instanceof Marker.Path); }
+    get lockedCount() { return this.markers.reduce((sum, m) => sum + m.lockedCount, 0); }
 
     // The marker that draws, if any. The mouse then belongs to it. There is never
     // more than one: whoever starts to draw first ends the drawing of the other.
@@ -123,13 +127,14 @@ export class MapMarkers {
             if (this.map.getLayer(id)) this.map.setLayoutProperty(id, "visibility", this.isFar || !m.shown ? "none" : "visible");
     }
 
-    // The choice belongs to this user and is kept in the browser.
-    get regionsShown() { return this.regions.shown; }
-    toggleRegions() { return this.regions.setShown(!this.regionsShown); }
-    refreshRegionsShown() { this._applyVisibility(); }
+    /** The user has switched a kind of object on or off. */
+    refreshShown() {
+        this._applyVisibility();
+        refreshVisibility(this);
+    }
 
     togglePathDraw() {
-        this.markers.find(m => m instanceof Marker.Path)?.toggleDrawMode?.();
+        this.path?.toggleDrawMode?.();
     }
 
     showMarkerManager() {
@@ -137,7 +142,7 @@ export class MapMarkers {
     }
 
     showPathManager() {
-        this.markers.find(m => m instanceof Marker.Path)?.showManager?.();
+        this.path?.showManager?.();
     }
 
     // ── Foundry hooks ─────────────────────────────────────────────────
@@ -268,13 +273,14 @@ export class MapMarkers {
     }
 
     /**
-     * Whether a long press belongs to what lies under it, a marker or the name of a region.
+     * Whether a long press belongs to what lies under it, a marker or the name of a region or path.
      * @param {[number, number]} point  Not { x, y }: MapLibre would search the whole screen
      */
     blocksPing(point) {
-        const { custom, regions } = this;
-        const grouped = this._featuresAt(point, [...custom.layerIDs, ...regions.layerIDs]);
+        const { custom, regions, path } = this;
+        const grouped = this._featuresAt(point, [...custom.layerIDs, ...regions.layerIDs, path.labelLayerID]);
         return this._collectFor(custom, grouped).length > 0
+            || this._collectFor(path, grouped).some(({ properties }) => path.blocksPing(properties))
             || this._collectFor(regions, grouped).some(({ properties }) => regions.blocksPing(properties));
     }
 
@@ -286,11 +292,9 @@ export class MapMarkers {
     }
 
     // ── Load persisted data ───────────────────────────────────────────
-    async _loadPersisted() {
-        const path = this.markers.find(m => m instanceof Marker.Path);
-        this.regions.loadFromScene();
-        path?.loadFromScene?.();
-        await this.custom?.loadFromScene?.();
+    /** Read regions, paths and markers, at the start and when there is a new key. */
+    loadStored() {
+        for (const m of this.markers) if (m.store) m.loadFromScene();
     }
 
     // ── Exposed API ───────────────────────────────────────────────────

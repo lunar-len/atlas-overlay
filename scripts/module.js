@@ -7,8 +7,9 @@ import { Path } from "./markers/index.js";
 import { addHooks } from "./hooks.js";
 import { refreshControls } from "./utils.js";
 import { vault } from "./secrets.js";
+import { isPartial, showVisibility } from "./visibility.js";
 
-import { MODULE_ID } from "./constants.js";
+import { MODULE_ID, SHOWN } from "./constants.js";
 // ── Settings registration ─────────────────────────────────────────────
 // Saving the settings window can change three of them, one after the other.
 const changeMap = foundry.utils.debounce(() => session?.change(mapSettings()), 500);
@@ -86,11 +87,11 @@ function registerSettings() {
     // world. They stay in this browser: other settings are sent to all players.
     game.settings.register(MODULE_ID, "browserKeys", { scope: "client", config: false, type: Object, default: {} });
 
-    // Each user switches the regions on and off with a button of the scene controls.
-    game.settings.register(MODULE_ID, "showRegions", {
+    // Each user chooses what to see in a window, see visibility.js.
+    for (const key of Object.values(SHOWN)) game.settings.register(MODULE_ID, key, {
         scope: "client", config: false, type: Boolean, default: true,
         onChange: () => {
-            game.modules.get(MODULE_ID)?.mapMarkers?.refreshRegionsShown();
+            game.modules.get(MODULE_ID)?.mapMarkers?.refreshShown();
             refreshControls();
         }
     });
@@ -138,7 +139,7 @@ Hooks.on("renderSettingsConfig", (app, html) => {
 Hooks.once("init", registerSettings);
 Hooks.once("setup", registerCredits);
 Hooks.once("ready", addHooks);
-// Not only when a hidden region is drawn: a world that was moved to another server
+// Not only when something hidden is drawn: a world that was moved to another server
 // has an open folder with the key until a GM closes it.
 Hooks.once("ready", () => vault.load());
 
@@ -225,16 +226,20 @@ Hooks.on("getSceneControlButtons", (controls) => {
         };
     }
 
-    // For everyone, and only on their own screen.
-    tools["toggle-regions"] = {
-        name: "toggle-regions",
+    // For everyone, and only on their own screen. It is lit while something is off,
+    // so that nobody looks for a marker that they have switched off themselves.
+    tools["visibility"] = {
+        name: "visibility",
         order: 8,
-        title: "ATLAS.button.toggleRegions",
-        icon: "fa-solid fa-vector-square",
+        title: "ATLAS.button.visibility",
+        icon: "fa-solid fa-display",
         toggle: true,
         visible: true,
-        active: game.settings.get(MODULE_ID, "showRegions"),
-        onChange: (_event, active) => game.settings.set(MODULE_ID, "showRegions", active)
+        active: isPartial(mod?.mapMarkers),
+        onChange: () => {
+            if (mod?.mapMarkers) showVisibility(mod.mapMarkers);
+            refreshControls();
+        }
     };
 
     const group = {
