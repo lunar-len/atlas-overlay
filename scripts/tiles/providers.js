@@ -65,6 +65,16 @@ export function candidates({ mode, local, proxy, installed = () => false }) {
     return result;
 }
 
+// Some labels in the archives have no angle. Without a default, MapLibre warns
+// "Expected value to be of type number, but found null instead". The default has
+// to stand next to the angle: inside a "case", MapLibre checks it there.
+function straightLabels(layers) {
+    const complete = value => !Array.isArray(value) ? value :
+        value[0] === "get" && value[1] === "angle" ? ["coalesce", value, 0] : value.map(complete);
+    return layers.map(layer => layer.layout?.["text-rotate"] === undefined ? layer :
+        { ...layer, layout: { ...layer.layout, "text-rotate": complete(layer.layout["text-rotate"]) } });
+}
+
 export function wikiStyle(style, base, archive = base + "golarion.pmtiles") {
     const source = style?.sources?.golarion;
     if (style?.version !== 8 || source?.type !== "vector" || source.encoding !== "mlt" ||
@@ -74,7 +84,7 @@ export function wikiStyle(style, base, archive = base + "golarion.pmtiles") {
     // All assets must come from the same immutable build, including sprites
     // and fonts when the configured URL points at a reverse proxy.
     return {
-        version: 8, state: style.state, layers: style.layers, sky: style.sky,
+        version: 8, state: style.state, layers: straightLabels(style.layers), sky: style.sky,
         sources: { golarion: { type: "vector", encoding: "mlt", sparse: true,
             url: "pmtiles://" + archive } },
         sprite: base + "sprites/sprites",
@@ -115,13 +125,6 @@ async function online(candidate, signal, renderer) {
     return { archive, engine, style, version, maxZoom: header.maxZoom, lookup: lookupFactory(base, signal) };
 }
 
-// Some labels in the archive have no angle. Without a default, MapLibre warns
-// "Expected value to be of type number, but found null instead".
-function bundledLayers() {
-    return layers().map(layer => layer.id !== "symbol_labels" ? layer :
-        { ...layer, layout: { ...layer.layout, "text-rotate": ["coalesce", ["get", "angle"], 0] } });
-}
-
 // A copy of one Wiki build, such as the map module: the style, sprites, fonts and
 // article links lie next to the archive, so all parts come from the same build.
 async function wikiCopy(archive, url, signal, renderer) {
@@ -155,7 +158,7 @@ async function offline(candidate, signal, renderer) {
     if (h.specVersion === 3 && h.tileType === pm.TileType.Mlt) return { ...await wikiCopy(archive, url, signal, renderer), maxZoom };
     if (h.specVersion !== 3 || h.tileType !== pm.TileType.Mvt) throw Error("Expected a single PMTiles v3 archive with MVT or MLT tiles");
     const style = {
-        version: 8, layers: bundledLayers(), sky: { "atmosphere-blend": 0.5 },
+        version: 8, layers: straightLabels(layers()), sky: { "atmosphere-blend": 0.5 },
         sources: { golarion: { type: "vector", url: "pmtiles://" + url } },
         sprite: asset(DATA + "sprites"), glyphs: asset(DATA + "fonts") + "/{fontstack}/{range}.pbf",
         transition: { duration: 300, delay: 0 }

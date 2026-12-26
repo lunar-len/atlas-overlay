@@ -5,6 +5,7 @@ import { Region } from "../scripts/markers/index.js";
 import { REGION_DEFAULTS } from "../scripts/markers/region.js";
 import { Vault, vault } from "../scripts/secrets.js";
 import { MAX_RADIUS, distanceKm, moveShape, openLine, regionGeometry } from "../scripts/regions/geometry.js";
+import { Localization } from "./i18n.js";
 
 const clone = data => JSON.parse(JSON.stringify(data));
 const settings = { showRegions: true, browserKeys: {} }, scenes = [];
@@ -13,7 +14,7 @@ const boss = { isGM: true, active: true, viewedScene: "elsewhere", isSelf: false
 globalThis.game = {
     user: { isGM: true }, users: { getDesignatedUser: condition => [boss, me].find(condition) ?? null }, world: { id: "w" }, modules: new Map(), scenes: { contents: scenes },
     settings: { get: (_id, key) => settings[key], set: async (_id, key, value) => { settings[key] = value; } },
-    i18n: { localize: key => key }
+    i18n: new Localization()
 };
 const warnings = [];
 globalThis.ui = { notifications: { warn: key => warnings.push(key), info() {}, error() {} } };
@@ -334,7 +335,7 @@ test("a region without its key is counted and never changed, and the key can be 
 
     game.modules.set("atlas-overlay", { mapMarkers: { regions } });
     try {
-        for (const text of ["", "atlas-key", key.slice(0, -3), key.replace(/.=$/, "A="), key.replace("key.", "key.x")]) assert.equal(await vault.importKey(text), false, text);
+        for (const text of ["", "atlas-key", key.slice(0, -3), key.replace(/.=$/, end => end === "A=" ? "E=" : "A="), key.replace("key.", "key.x")]) assert.equal(await vault.importKey(text), false, text);
         assert.equal(regions.lockedCount, 1);
         assert.equal(await vault.importKey(`  ${key}\n`), true);
         assert.deepEqual([regions.lockedCount, regions.get(id).label, vault.state], [0, "Secret", "ready"]);

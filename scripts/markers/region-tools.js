@@ -310,16 +310,16 @@ export class RegionTools extends Marker {
     }
 
     _renderManagerRow(region) {
-        const { format, localize } = game.i18n;
-        const name = region.label ? escapeHtml(region.label) : `<i style="color:#888">${localize("ATLAS.manager.unnamedRegion")}</i>`;
+        const text = (key, data) => game.i18n.format(key, data);
+        const name = region.label ? escapeHtml(region.label) : `<i style="color:#888">${text("ATLAS.manager.unnamedRegion")}</i>`;
         const shape = region.shape === "circle"
-            ? format("ATLAS.manager.circle", { radius: formatDistance(region.radius) })
-            : format("ATLAS.manager.polygon", { points: region.points.length });
-        const icon = (name, title) => ` <i class="fa-solid ${name}" title="${localize(title)}"></i>`;
+            ? text("ATLAS.manager.circle", { radius: formatDistance(region.radius) })
+            : text("ATLAS.manager.polygon", { points: region.points.length });
+        const icon = (name, title) => ` <i class="fa-solid ${name}" title="${text(title)}"></i>`;
         const onMap = !!this.regions.centerOf(region);
         const state = (region.hidden ? icon("fa-eye-slash", "ATLAS.manager.hidden") : "") + (onMap ? "" : icon("fa-triangle-exclamation", "ATLAS.manager.outside"));
         const button = (action, icon, title, style = "") =>
-            `<button type="button" data-atlas-action="${action}" title="${localize(title)}"${style}><i class="fa-solid ${icon}"></i></button>`;
+            `<button type="button" data-atlas-action="${action}" title="${text(title)}"${style}><i class="fa-solid ${icon}"></i></button>`;
         return `
             <tr data-id="${escapeHtml(region.id)}">
                 <td><span class="globe-color-swatch" style="background:${safeColor(region.color, REGION_DEFAULTS.color)}"></span> ${name}${state}</td>

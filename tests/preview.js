@@ -1,6 +1,7 @@
 import { MapSession, projection } from "../scripts/map.js";
 import { MapMarkers } from "../scripts/markers-on-globe.js";
 import { AUTO, MAPS } from "../scripts/tiles/providers.js";
+import { Localization } from "./i18n.js";
 const output = document.querySelector("#status");
 const log = message => output.textContent += " | " + message;
 window.ui = { notifications: { warn: log, info: log, error: log }, controls: { render() {} } };
@@ -10,7 +11,7 @@ const lang = params.get("lang") ?? "en";
 const texts = await (await fetch(`../languages/${lang}.json`)).json();
 const settings = {pathStyle:"solid",wikiAccess:"all",distanceUnits:params.get("units") ?? "km"};
 window.game = {user:{isGM:true},users:{getDesignatedUser:()=>({isSelf:true})},world:{id:"preview"},modules:new Map(),settings:{get:(_id,key)=>settings[key],set:async (_id,key,value)=>{settings[key]=value;app.overlay.refreshRegionsShown();}},
-    i18n:{lang,localize:k=>texts[k] ?? k,format:(k,data)=>texts[k].replace(/\{(\w+)\}/g,(_,name)=>data[name])}};
+    i18n:new Localization(texts,lang)};
 window.canvas = {};
 const hooks = [];
 window.Hooks = { on(name, fn) { if (name === "updateScene") hooks.push(fn); }, off() {}, call() {} };

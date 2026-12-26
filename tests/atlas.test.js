@@ -8,6 +8,7 @@ import { Wiki, Custom, Path, Note, Token } from "../scripts/markers/index.js";
 import { articleUrl, canOpenWiki } from "../scripts/markers/wiki.js";
 import * as markerModule from "../scripts/markers/marker.js";
 import { openJournal, journalFieldHtml } from "../scripts/utils.js";
+import { Localization } from "./i18n.js";
 
 let access = "trusted";
 const warnings = [];
@@ -24,7 +25,7 @@ globalThis.CONST = {
 globalThis.game = {
     user: { role: 1, isGM: false }, world: { id: "w" },
     settings: { get: () => access },
-    i18n: { localize: key => key, format: (key, args) => key + args.name },
+    i18n: Object.assign(new Localization(), { format(key, args) { return this.localize(key) + args.name; } }),
     journal: journals()
 };
 globalThis.ui = { notifications: { warn: key => warnings.push(key) } };
@@ -726,11 +727,11 @@ test("a small globe shows one name in the middle instead of the names of the map
         addSource() {}, getSource: () => ({ setData: value => data.push(value) }), addLayer: layer => layers.set(layer.id, layer),
         getCenter: () => center, getZoom: () => zoom, setPaintProperty: (id, key, value) => { assert.deepEqual([id, key], ["planet-label", "text-translate"]); shift = value; }
     };
-    const { localize } = game.i18n, planet = lang => JSON.parse(readFileSync(new URL(`../languages/${lang}.json`, import.meta.url)))["ATLAS.planet"];
+    const { i18n } = game, planet = lang => JSON.parse(readFileSync(new URL(`../languages/${lang}.json`, import.meta.url)))["ATLAS.planet"];
     // The name follows the language of the interface.
-    game.i18n.localize = key => key === "ATLAS.planet" ? planet("ru") : key;
+    game.i18n = new Localization({ "ATLAS.planet": planet("ru") }, "ru");
     const label = new PlanetLabel(map);
-    game.i18n.localize = localize;
+    game.i18n = i18n;
     assert.deepEqual(["en", "ru"].map(planet), ["Golarion", "Голарион"]);
     const visible = () => [...layers.values()].filter(layer => layer.layout.visibility !== "none").map(layer => layer.id);
     const update = diameter => { zoom = Math.log2(diameter * Math.PI / 512 * Math.cos(center.lat * Math.PI / 180)); label.update(diameter); };
@@ -771,9 +772,8 @@ test("path lengths are shown in kilometers or miles without changing the saved p
     const before = { get: game.settings.get, i18n: game.i18n }, labels = [];
     const text = lang => JSON.parse(readFileSync(new URL(`../languages/${lang}.json`, import.meta.url)));
     const use = (lang, units) => {
-        const texts = text(lang);
         game.settings.get = (_, key) => { assert.equal(key, "distanceUnits"); return units; };
-        game.i18n = { lang, localize: key => texts[key], format: (key, { distance }) => texts[key].replace("{distance}", distance) };
+        game.i18n = new Localization(text(lang), lang);
     };
     const saved = [{ id: "1", label: "Road", points: [[0, 0], [10, 0]], totalDistance: 1609.344 }];
     const manager = { rendered: true, element: { querySelector: () => manager }, innerHTML: "" };
@@ -836,7 +836,7 @@ test("a journal entry is chosen from a list, and a deleted one is kept", () => {
     const texts = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
     const nations = { name: "Nations", ancestors: [] }, cheliax = { name: "Cheliax & Co", ancestors: [nations] };
     try {
-        game.i18n = { lang: "en", localize: key => texts[key], format: (key, { id }) => texts[key].replace("{id}", id) };
+        game.i18n = new Localization(texts);
         game.journal = journals({ id: "j3", name: "Chapter 10", folder: cheliax }, { id: "j1", name: "Zon-Kuthon" },
             { id: "j2", name: "Chapter 2", folder: cheliax }, { id: "j4", name: "<b>Andoran</b>", folder: nations }, { id: "j5", name: "Absalom" });
         const html = value => journalFieldHtml({ labelText: "Journal", value });

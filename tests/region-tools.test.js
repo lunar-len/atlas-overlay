@@ -3,6 +3,7 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { TestElement, testDocument } from "./dom.js";
+import { Localization } from "./i18n.js";
 
 const ID = "atlas-overlay";
 const lang = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
@@ -80,7 +81,7 @@ globalThis.foundry = { applications: { api: { DialogV2: Dialog } }, data: { oper
 const entry = (id, readable = true) => [id, { id, name: id, testUserPermission: () => readable, sheet: { render: () => opened.push(id) } }];
 const journal = new Map([entry("public"), entry("secret", false)]);
 globalThis.game = {
-    user: { isGM: true }, modules: new Map([[ID, {}]]), i18n: { lang: "en", localize: key => format(key), format },
+    user: { isGM: true }, modules: new Map([[ID, {}]]), i18n: new Localization(lang),
     journal: Object.assign(journal, { [Symbol.iterator]: () => journal.values() }),
     settings: { get: (_id, key) => settings[key], async set(_id, key, value) { settings[key] = value; } }
 };

@@ -12,6 +12,7 @@ import { PMTiles, zxyToTileId } from "../lib/pmtiles/pmtiles-bundle.js";
 import { checkRelease, mapNames } from "../build/check-release.mjs";
 import { openArchive, verifyArchive, writeArchive } from "../build/pmtiles.mjs";
 import { SplitArchive, inflateTile, readRange } from "../scripts/tiles/archive.js";
+import { Localization } from "./i18n.js";
 
 globalThis.window = { devicePixelRatio: 1 };
 globalThis.document = Object.assign(new EventTarget(), { hidden: false });
@@ -22,6 +23,15 @@ const { describeMap } = await import("../scripts/map-info.js");
 const { chosenMap, settingsFor, describeChoice } = await import("../scripts/map-picker.js");
 const overview = readFileSync(new URL("../lib/pathfinder-wiki-maps/data/overview.pmtiles", import.meta.url));
 const slice = (bytes, offset, length) => Uint8Array.from(bytes.subarray(offset, offset + length)).buffer;
+
+// Fails on a text that is missing and on a placeholder without a value.
+class CompleteTexts extends Localization {
+    localize(key, data) {
+        assert.ok(this.translations[key], key);
+        if (data) for (const [, name] of this.translations[key].matchAll(/\{(\w+)\}/g)) assert.ok(data[name] !== undefined, key);
+        return super.localize(key, data);
+    }
+}
 
 // Serves the real overview file. `fail(range, options)` may return an error to throw.
 async function withMapServer(fail, run, userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/159.0.0.0") {
@@ -104,8 +114,6 @@ test("only an unexpected map counts as a fallback", () => {
 test("one list stands for the map settings and leaves the stored values as they were", () => {
     const lang = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
     const before = globalThis.game, [full, standard, light] = MAPS.map(map => map.id);
-    const localize = key => { assert.ok(lang[key], key); return lang[key]; };
-    const format = (key, data) => localize(key).replace(/\{(\w+)\}/g, (_, name) => { assert.ok(data[name] !== undefined, key); return data[name]; });
     const own = "https://maps.example/own.pmtiles";
     // Every setting that a world can have from 0.2.x and 0.3.0.
     const stored = [
@@ -126,7 +134,7 @@ test("one list stands for the map settings and leaves the stored values as they 
     assert.deepEqual(settingsFor("proxy", { local: own }), { mode: "proxy", local: own });
 
     try {
-        globalThis.game = { i18n: { localize, format } };
+        globalThis.game = { i18n: new CompleteTexts(lang) };
         const source = type => lang["ATLAS.source." + type];
         const describe = (choice, ids, from = AUTO) => describeChoice(choice, { ...settingsFor(choice, { local: from }), installed: id => ids.includes(id) });
         assert.ok(describe(AUTO, [light, standard]).includes(source("standard")));
@@ -232,12 +240,10 @@ test("a range lost in the browser is read once more without the cache", async ()
 test("the settings say which map is drawn, from which build, and why", () => {
     const lang = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
     const before = globalThis.game, [full, standard] = MAPS.map(map => map.id), build = 1797967072;
-    const localize = key => { assert.ok(lang[key], key); return lang[key]; };
-    const format = (key, data) => localize(key).replace(/\{(\w+)\}/g, (_, name) => { assert.ok(data[name] !== undefined, key); return data[name]; });
     const flags = { "atlas-overlay": { build } };
     const describe = (local, ids, state, mode = "local") => describeMap({ mode, local, installed: id => ids.includes(id) }, state);
     try {
-        globalThis.game = { i18n: { localize, format }, modules: new Map([[full, { flags }], [standard, { flags }]]) };
+        globalThis.game = { i18n: new CompleteTexts(lang), modules: new Map([[full, { flags }], [standard, { flags }]]) };
         const wiki = "PathfinderWiki build 1797967072 of 2026-12-22";
         assert.deepEqual(describe(AUTO, [full, standard], { state: "ready", type: "full", maxZoom: 16 }),
             { map: "Full map (zoom 0-16) · " + wiki, notes: [] });
@@ -370,6 +376,14 @@ test("style rewrites assets to the proxy and refuses unrelated layers", () => {
     assert.equal(result.sprite,base+"sprites/sprites");
     assert.ok(result.glyphs.startsWith(base));
     assert.throws(()=>wikiStyle({...style,layers:[]},base));
+});
+
+test("labels without an angle are drawn straight on the Wiki maps too", () => {
+    const rotated = ["boolean", ["global-state", "rotated"]], text = { id: "symbol_labels", layout: { "text-rotate": ["case", rotated, 0, ["get", "angle"]], "text-size": 16 } };
+    const style = { version: 8, sources: { golarion: { type: "vector", encoding: "mlt" } }, layers: [{ "source-layer": "geometry" }, { id: "location-icons" }, text] };
+    const { layers } = wikiStyle(style, "https://game.example/atlas-map/1797940800/");
+    assert.deepEqual(layers[2], { id: "symbol_labels", layout: { "text-rotate": ["case", rotated, 0, ["coalesce", ["get", "angle"], 0]], "text-size": 16 } });
+    assert.deepEqual(layers.slice(0, 2), style.layers.slice(0, 2));
 });
 
 test("article text shards use fid modulo 10, reuse requests and never mount HTML", async () => {

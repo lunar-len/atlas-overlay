@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { TestElement, testDocument } from "./dom.js";
+import { Localization } from "./i18n.js";
 
 const ID = "atlas-overlay";
 const lang = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
@@ -20,7 +21,7 @@ globalThis.Hooks = { on: (name, fn) => { hooks[name] = fn; }, once: (name, fn) =
 globalThis.foundry = { utils: { debounce: fn => fn } };
 globalThis.ui = { controls: { render() {} }, notifications: { info: notify("info"), warn: notify("warn"), error: notify("error") } };
 globalThis.game = {
-    user: { isGM: true }, modules: new Map([[ID, {}]]), i18n: { localize: key => format(key), format },
+    user: { isGM: true }, modules: new Map([[ID, {}]]), i18n: new Localization(lang),
     clipboard: { copyPlainText: async text => { copied.push(text); } },
     settings: { register: (_id, key, spec) => specs.set(key, spec), get: (_id, key) => stored.has(key) ? stored.get(key) : specs.get(key).default }
 };
