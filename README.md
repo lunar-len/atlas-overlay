@@ -32,7 +32,10 @@ PathfinderWiki instead, or supply their own file.
 - **Regions** — circles and polygons for realms, zones and areas of effect, with
   a fill, a border, a name and a linked Journal Entry. A circle keeps its radius
   in kilometers or miles at every zoom level, on the globe and on the flat map.
-  Regions can be [hidden from players](#hidden-regions).
+- **Hide from players** — regions, markers and paths can be
+  [hidden](#hidden-regions-markers-and-paths). Players receive only encrypted data.
+- **What to Show on My Screen** — every user, players too, can switch off
+  [regions, markers, paths, tokens or notes](#what-to-show-on-my-screen) for themselves.
 - **Pings** — long-press the globe (500 ms) to ping for the entire table;
   Alt = alert ping, Shift = pull camera (GM).
 - **Manager dialogs** — list, pan to, edit, or delete every marker / path / region
@@ -53,8 +56,8 @@ PathfinderWiki instead, or supply their own file.
   Foundry scene, and each accessible journal pin (note), is automatically reflected
   as a marker on the globe and stays in sync with the source (create,
   move, update, delete). Clicking a mirrored note opens the linked Journal
-  Entry if the user has at least Limited permission on it. Pins without a
-  journal are visible to everyone.
+  Entry if the user has at least Limited permission on it. A pin
+  without a journal is visible to players only if a player placed it, as in Foundry.
 - **English and Russian interface** — follows the language of Foundry. The names
   on the map are English, except for the one on a small globe.
 
@@ -185,7 +188,7 @@ If even the light map is too much, skip the map modules and use the overview.
 | Draw Circle | GM | Click the center, then click again at the radius you want |
 | Draw Polygon | GM | Click the corners (icon swaps to a flag while drawing) |
 | Manage Regions | GM | Open the regions manager dialog |
-| Toggle Regions | All players | Show or hide the regions, only on your own screen |
+| What to Show on My Screen | All players | Choose [what you see](#what-to-show-on-my-screen). The button is lit while something is switched off |
 
 You draw one thing at a time: choosing another drawing tool finishes a path or a
 polygon and cancels a circle.
@@ -210,7 +213,7 @@ polygon and cancels a circle.
 | Left-click + drag | Custom marker (GM) | Move marker; release auto-saves. Suppressed when the marker is locked. |
 | Left-click + drag | Name of a region (GM) | Move the region; release auto-saves. Suppressed when the region is locked. |
 | Escape / right-click | While drawing | Cancel without saving |
-| Double-click / Enter | While drawing a path | Finish and save the path |
+| Double-click / Enter | While drawing a path | Finish it and open its window |
 | Double-click / Enter / click on the first corner | While drawing a polygon | Finish it and open its window |
 | Second click / Enter | While drawing a circle | Finish it and open its window |
 
@@ -219,6 +222,7 @@ polygon and cancels a circle.
 - Label + show/hide label toggle
 - **Render label only (hide icon)** — turn a marker into a text-only annotation
 - **Lock position (prevent drag)** — guard against accidentally moving a placed marker
+- **Hide from players**, [see below](#hidden-regions-markers-and-paths)
 - Icon (FilePicker; auto-resizes any image to 48 px maximum dimension)
 - Pin color, text color, outline/halo color
 - **Icon scale / Label scale** — manual size, 1%–200% (default 100%)
@@ -254,6 +258,10 @@ sees every name.
 - Label + show/hide label toggle
 - Line color, text color, outline/halo color
 - Show/hide distance label
+- **Hide from players**, [see below](#hidden-regions-markers-and-paths)
+
+A new path is saved only when you press **Create**. Until then its line stays on your
+own map.
 
 > Pin color and outline apply to the **default circle marker only**. Custom
 > uploaded images render with their original colors.
@@ -265,7 +273,7 @@ sees every name.
 - Colors of the fill, the border, the name and its outline
 - Fill opacity, border width (0–12 pixels, 0 draws no border), solid or dashed border
 - **Lock position** — the GM cannot drag the region by its name
-- **Hide from players**, see below
+- **Hide from players**, [see below](#hidden-regions-markers-and-paths)
 - Journal entry (optional), chosen from a list grouped by folder
 
 A new region is saved only when you press **Create**. Until then the map shows how
@@ -273,26 +281,39 @@ it will look. Smaller regions are drawn over larger ones. If several overlap, th
 right-click menu lists all of them by name. The map ends at about 85° north and south:
 Atlas does not save a region that would lie completely beyond that.
 
-### Hidden regions
+### Hidden regions, markers and paths
 
-Foundry sends everything that is saved in a scene to every player, so a region that
-is merely not drawn could still be found. Atlas encrypts hidden regions instead.
-Tick **Hide from players** in the editor, or use the eye button in **Manage
-Regions** to hide a region or to show it during the game.
+Foundry sends everything that is saved in a scene to every player, so an object that
+is merely not drawn could still be found. Atlas encrypts hidden objects instead.
+Tick **Hide from players** in the editor, or use the eye button in the lists
+(**Manage Regions**, **Manage Markers**, **Manage Paths**) to hide an object or to show
+it during the game. The GM sees hidden objects paler and with a note under the name.
 
-Atlas creates the key when you first hide a region and keeps it in the folder of the
-world, where players cannot list it. A backup of the world includes the key.
-**Manage Regions → Key…** copies the key and adds one:
+Atlas creates the key when you first hide something and keeps it in the folder of the
+world, where players cannot list it. A backup of the world includes the key. There is
+one key for all kinds. **Key…** in any of the three lists copies it and adds another:
 
-- To use a scene with hidden regions in another world, copy the key in the old world
+- To use a scene with hidden objects in another world, copy the key in the old world
   and add it in the new one.
-- Without the key, hidden regions cannot be restored. Keep a copy in a safe place.
-- Anyone who has the key can read the hidden regions. Do not send it to players.
+- Without the key, hidden objects cannot be restored. Keep a copy in a safe place.
+- Anyone who has the key can read the hidden objects. Do not send it to players.
 
-Players can still find out how many hidden regions a scene has and when they were
-changed. A region that was visible before may be remembered. Hiding a region does
-**not** hide the text of its Journal Entry: Foundry sends every entry to all players,
-even those they are not allowed to open.
+Players can still find out how many hidden regions, markers and paths a scene has and
+when they were changed. An object that was visible before may be remembered. Hiding it
+does **not** hide the text of its Journal Entry: Foundry sends every entry to all
+players, even those they are not allowed to open. The picture of a marker also stays in
+the files of the server, where a player who knows its address can open it.
+
+Tokens and notes have no such switch, because Foundry has its own. Atlas does not draw a
+token for players while it is hidden on the scene, or a note they may not see.
+
+### What to Show on My Screen
+
+The last button of the toolbar opens a window with a switch for regions, markers,
+paths, tokens and notes. It changes only your own screen and stays as you left it in
+this browser, for all scenes and worlds of this Foundry. It never shows players what the
+GM has hidden. Creating an object, or finding one with the crosshairs button in a list,
+switches its kind on again.
 
 ---
 
@@ -352,7 +373,8 @@ and `&lang=ru&units=mi` changes the language and the units. Run `python tests/fi
 and use `?source=proxy&fixture` for the split MLT example. The preview uses a simulated
 Foundry scene. In Foundry itself, verify as GM and player in separate
 sessions, change Wiki Link Access, revoke journal access, create markers,
-edit a path, draw, hide and show a region, switch projections and reload the scene. Check **Current Map** in
+edit a path, draw a path and a region, hide and show one object of each kind, switch
+kinds off as GM and as player, switch projections and reload the scene. Check **Current Map** in
 the settings and confirm that edits persist across a source change.
 
 Run `node build/vendor-maplibre.mjs` then `python build/package.py --require-renderer`
