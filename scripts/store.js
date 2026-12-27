@@ -11,8 +11,9 @@ import { KeyError, vault } from "./secrets.js";
  *                            { <id>: <text> }, the whole record encrypted with the key of the world
  *
  * In objects with the ids as keys Foundry merges the changes of several GMs. The
- * arrays are older and always replaced as a whole, so of two changes to markers at
- * the same moment only the last one stays. A sealed record is replaced as a whole too.
+ * arrays are older and always replaced as a whole, so _save() repairs what one GM has
+ * undone of another. A sealed record is replaced as a whole too: of two changes to the
+ * same hidden object at the same moment only the last one stays.
  *
  * Outside of this class a record has the field `hidden`, which is never saved.
  */
@@ -38,16 +39,17 @@ export class RecordStore {
     }
     _isOpen(id) { return this._records().some(record => record.id === id); }
 
-    // What to save as `open`, to add a record or some fields of one, and to remove some.
-    _with(id, fields) {
-        if (!this.list) return { [id]: fields };
-        const records = this._records(), record = records.find(record => record.id === id);
-        if (record) Object.assign(record, fields);
-        else records.push({ ...fields, id });
-        return records;
+    // What to save as `open`, to add a record, to change some fields of one, and to remove
+    // some. For an array it is a function that makes a new one of the records.
+    _with(id, record) {
+        return this.list ? records => records.some(record => record.id === id) ? this._patch(id, record)(records) : [...records, { ...record, id }]
+            : { [id]: record };
+    }
+    _patch(id, fields) {
+        return this.list ? records => records.map(record => record.id === id ? { ...record, ...fields } : record) : { [id]: fields };
     }
     _without(ids) {
-        return this.list ? this._records().filter(record => !ids.includes(record.id))
+        return this.list ? records => records.filter(record => !ids.includes(record.id))
             : Object.fromEntries(ids.map(id => [id, deletion()]));
     }
 
@@ -102,7 +104,45 @@ export class RecordStore {
     }
 
     // ── Writing ───────────────────────────────────────────────────────
-    _save(flags) { return this.scene.update({ flags: { [MODULE_ID]: flags } }); }
+    /**
+     * Every client gets the changes of a scene in the order of the server. If an array of
+     * another GM arrives while ours is on its way, ours was made without it and has just
+     * undone it. An object that they showed to players in that moment would then be in
+     * neither flag, and gone for good. So save again, this time what both have.
+     *
+     * An object that is only missing in an array stays: the GM who saved it may not have
+     * heard of the object yet. It goes if it is hidden or if its GM says that it is
+     * `deleted`. Foundry passes such options on to the other browsers and does not save them.
+     */
+    async _save({ [this.open]: change, ...flags }, { deleted, again = records => records } = {}) {
+        const send = flags => this.scene.update({ flags: { [MODULE_ID]: flags } }, deleted ? { [MODULE_ID]: { deleted: { [this.open]: deleted } } } : {});
+        if (!this.list || !change) return send({ ...flags, ...change && { [this.open]: change } });
+        const known = new Map(), gone = new Set([deleted]);
+        let arrived;
+        const hook = Hooks.on("updateScene", (scene, changes, options, userId) => {
+            if (scene.id === this.scene.id) gone.add(options?.[MODULE_ID]?.deleted?.[this.open]);
+            if (this._changes(this.open, scene, changes)) arrived.push({ ours: userId === game.user.id, records: this._records() });
+        });
+        try {
+            for (let records = change(this._records()), tries = 0; ; tries++) {
+                arrived = [];
+                await send({ ...flags, [this.open]: records });
+                const answer = arrived.findLastIndex(({ ours }) => ours);
+                if (answer < 1) return;
+                arrived.splice(answer, 1);
+                // Browsers that repeat their changes in step would never see the latest array
+                // of each other. After a pause of random length one of them comes first.
+                if (tries) await new Promise(resolve => setTimeout(resolve, Math.random() * 100 * 2 ** Math.min(tries, 4)));
+
+                for (const list of [records, ...arrived.map(({ records }) => records)]) for (const record of list) known.set(record.id, record);
+                const theirs = arrived.at(-1).records, ids = new Set(theirs.map(({ id }) => id)), sealed = this._flag(this.sealed);
+                records = again([...theirs, ...[...known.values()].filter(({ id }) => !ids.has(id))]).filter(({ id }) => !gone.has(id) && !(id in sealed));
+                if (content(records) === content(this._records())) return;
+                flags = {};
+            }
+        } finally { Hooks.off("updateScene", hook); }
+    }
+    _changes(key, scene, changes) { return scene.id === this.scene.id && foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.${key}`); }
 
     // Each resolves to true once the change is saved, and to false otherwise.
     create({ id, hidden, ...record }) {
@@ -124,7 +164,7 @@ export class RecordStore {
             if (!was) return false;
             const hide = hidden ?? was.hidden;
             // Only here can Foundry merge the fields.
-            if (!hide && !was.hidden) await this._save({ [this.open]: this._with(id, patch) });
+            if (!hide && !was.hidden) await this._save({ [this.open]: this._patch(id, patch) }, { again: this._patch(id, patch) });
             else {
                 // One update moves the record, so it is never in both places or in none.
                 const record = { ...was.record, ...patch };
@@ -138,7 +178,7 @@ export class RecordStore {
     delete(id) {
         return this._queue(async () => {
             if (!this._find(id)) return false;
-            await this._save({ ...this._isOpen(id) && { [this.open]: this._without([id]) }, ...id in this._flag(this.sealed) && { [this.sealed]: { [id]: deletion() } } });
+            await this._save({ ...this._isOpen(id) && { [this.open]: this._without([id]) }, ...id in this._flag(this.sealed) && { [this.sealed]: { [id]: deletion() } } }, { deleted: id });
             return true;
         });
     }
@@ -172,10 +212,12 @@ export class RecordStore {
     /** Call `onChange` when any client has changed the records of this scene. */
     watch(onChange) {
         this.marker.mapMarkers.addFoundryHook("updateScene", (scene, changes) => {
-            if (scene.id !== this.scene.id) return;
-            if ([this.open, this.sealed].some(key => foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.${key}`))) onChange();
+            if ([this.open, this.sealed].some(key => this._changes(key, scene, changes))) onChange();
         });
     }
 }
 
+// To compare arrays of records. The order of the records and of their fields does not matter.
+const content = records => records.map(record => JSON.stringify(Object.entries(record).filter(([, value]) => value !== undefined)
+    .sort(([a], [b]) => a < b ? -1 : 1))).sort().join();
 const deletion = () => new foundry.data.operators.ForcedDeletion();

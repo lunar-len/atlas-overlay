@@ -21,6 +21,8 @@ All notable changes to Atlas Overlay are documented here.
 - Fixed: while a path is drawn, the tool now shows **Finish Path**, and Escape cancels
   only the drawing and no longer closes other windows or opens the menu of Foundry.
 - Fixed: the buttons in the lists of markers and paths are in one row again.
+- Fixed: when two GMs change markers or paths at the same moment, one change no longer
+  undoes the other.
 - Fixed: tokens and notes with an SVG picture have their icon on the globe. Foundry uses
   SVG for notes by default, and only their names were shown. White icons have a dark
   edge, so that they can be seen on light land.

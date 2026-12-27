@@ -60,7 +60,7 @@ globalThis.foundry = { applications: { api: { DialogV2: TestDialog } }, utils: {
 
 test("register world access on init, preserving trusted default", async () => {
     const hooks = {}, registered = {};
-    globalThis.Hooks = { on() {}, once: (key, fn) => { hooks[key] = fn; } };
+    globalThis.Hooks = { on() {}, off() {}, once: (key, fn) => { hooks[key] = fn; } };
     game.settings.register = (_mod, key, spec) => { registered[key] = spec; };
     await import("../scripts/module.js");
     hooks.init();

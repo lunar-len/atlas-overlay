@@ -12,15 +12,24 @@ export function merge(target, changes) {
     }
 }
 
-/** A scene that waits a moment before it saves, and then tells every open map. */
+/**
+ * A scene that waits a moment before it saves, and then tells every open map who changed
+ * what. `overtaking` holds changes of another GM, as [flags, options]. The server gets one
+ * of them just before each change of ours, too late for ours to know about it.
+ */
 export function testScene(flags, { id = "s", watchers = [], ...rest } = {}) {
-    const scene = { id, writes: [], ...rest, getFlag: (_id, key) => flags[key], async update(changes) {
+    const save = (changes, options, userId) => {
+        merge({ flags: { "atlas-overlay": flags } }, changes);
+        for (const fn of [...watchers]) fn(scene, changes, options, userId);
+    };
+    const scene = { id, writes: [], overtaking: [], ...rest, getFlag: (_id, key) => flags[key], async update(changes, options = {}) {
         if (`${Object.keys(changes)} ${Object.keys(changes.flags)}` !== "flags atlas-overlay") throw Error("Atlas changes only its own flags");
         scene.writes.push(changes.flags["atlas-overlay"]);
         await Promise.resolve();
         if (scene.offline) throw Error("offline");
-        merge({ flags: { "atlas-overlay": flags } }, changes);
-        for (const fn of [...watchers]) fn(scene, changes);
+        const theirs = scene.overtaking.shift();
+        if (theirs) save({ flags: { "atlas-overlay": theirs[0] } }, theirs[1] ?? {}, "other");
+        save(changes, options, game.user.id);
     } };
     return scene;
 }

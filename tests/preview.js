@@ -11,11 +11,11 @@ const params = new URLSearchParams(location.search);
 const lang = params.get("lang") ?? "en";
 const texts = await (await fetch(`../languages/${lang}.json`)).json();
 const settings = {pathStyle:"solid",wikiAccess:"all",distanceUnits:params.get("units") ?? "km"};
-window.game = {user:{isGM:true},users:{getDesignatedUser:()=>({isSelf:true})},world:{id:"preview"},modules:new Map(),settings:{get:(_id,key)=>settings[key],set:async (_id,key,value)=>{settings[key]=value;app.overlay.refreshShown();}},
+window.game = {user:{id:"me",isGM:true},users:{getDesignatedUser:()=>({isSelf:true})},world:{id:"preview"},modules:new Map(),settings:{get:(_id,key)=>settings[key],set:async (_id,key,value)=>{settings[key]=value;app.overlay.refreshShown();}},
     i18n:new Localization(texts,lang)};
 window.canvas = {};
 const hooks = [];
-window.Hooks = { on(name, fn) { if (name === "updateScene") hooks.push(fn); }, off() {}, call() {} };
+window.Hooks = { on(name, fn) { if (name === "updateScene") hooks.push(fn); return fn; }, off(_name, fn) { if (hooks.includes(fn)) hooks.splice(hooks.indexOf(fn), 1); }, call() {} };
 // A world folder in memory, for the key of what is hidden.
 const files = new Map();
 const FilePicker = {createDirectory:async()=>{},configurePath:async()=>{},browse:async()=>({files:[...files.keys()],private:true}),

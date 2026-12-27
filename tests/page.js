@@ -131,7 +131,7 @@ export function open({ regions = {}, markers = [], paths = [], flags = { regions
     last?.destroy();
     for (const key of Object.values(SHOWN)) delete settings[key];
     settings.distanceUnits = units;
-    game.user = { isGM };
+    game.user = { id: "me", isGM };
     for (const list of [notices, opened, pings]) list.length = 0;
     const listeners = {}, scene = testScene(flags, { width: 3600, height: 1800, padding: 0, grid: { sizeX: 0 }, watchers: watchers("updateScene"),
         tokens: collection(tokens), notes: collection(notes) });

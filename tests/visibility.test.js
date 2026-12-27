@@ -3,9 +3,10 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { files, format, lang, notices, open, report, settings, tools } from "./page.js";
-import { clone } from "./scene.js";
+import { ForcedDeletion, clone, merge } from "./scene.js";
 import { SHOWN } from "../scripts/constants.js";
 import { Vault, vault } from "../scripts/secrets.js";
+import { RecordStore } from "../scripts/store.js";
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 const HIDDEN = lang["ATLAS.label.hidden"];
@@ -49,6 +50,148 @@ const KINDS = {
 const without = ({ totalDistance, ...record }) => record;
 
 for (const [name, kind] of Object.entries(KINDS)) {
+    // Foundry replaces the array as a whole, so each of these saves one that was made
+    // before the change of the other GM arrived.
+    const record = (id, more) => ({ ...kind.record, id, label: id, ...more });
+    // Three open objects and two hidden ones, "x" and "z".
+    async function twoGMs() {
+        newWorld();
+        const page = open({ [name]: ["x", "z", "a", "b", "c"].map(id => record(id)) }), { store } = kind.of(page);
+        for (const id of ["x", "z"]) await store.update(id, { hidden: true });
+        page.scene.writes.length = 0;
+        return { ...page, store, labels: () => Object.fromEntries(page.flags[kind.open].map(({ id, label }) => [id, label])),
+            other: (records, sealed, options) => page.scene.overtaking.push([{ [kind.open]: records, ...sealed && { [kind.sealed]: sealed } }, options]) };
+    }
+    // Foundry tells the other browsers about the options of a change, but does not save them.
+    const deleted = id => ({ "atlas-overlay": { deleted: { [kind.open]: id } } });
+    const [a, b, c, x] = ["a", "b", "c", "x"].map(id => record(id));
+
+    test(`${name}: what one GM shows to players stays when another GM saves at the same moment`, async () => {
+        const all = { a: "a", b: "b", c: "c", x: "x" }, { a: _a, ...others } = all;
+        const changes = {
+            edit: [store => store.update("a", { label: "New" }), { ...all, a: "New" }, ["z"]],
+            hide: [store => store.update("a", { hidden: true }), others, ["a", "z"]],
+            show: [store => store.update("z", { hidden: false }), { ...all, z: "z" }, []],
+            delete: [store => store.delete("a"), others, ["z"]],
+            create: [store => store.create(record("n")), { ...all, n: "n" }, ["z"]]
+        };
+        for (const [change, [run, shown, hidden]] of Object.entries(changes)) {
+            const page = await twoGMs();
+            page.other([a, b, c, x], { x: new ForcedDeletion() });
+            assert.equal(await run(page.store), true);
+            assert.deepEqual([page.labels(), Object.keys(page.flags[kind.sealed]).sort()], [shown, hidden], change);
+            assert.deepEqual(page.flags[kind.open].find(({ id }) => id === "x"), x, "complete");
+            assert.deepEqual(kind.all(page).map(({ id }) => id).sort(), [...Object.keys(shown), ...hidden].sort(), "and on the map");
+            assert.deepEqual(page.scene.writes.map(Object.keys).slice(1), [[kind.open]], "with one more change");
+        }
+    });
+
+    test(`${name}: what was shown stays even if that GM goes on before it is back`, async () => {
+        const page = await twoGMs();
+        page.other([a, b, c, x], { x: new ForcedDeletion() });
+        // Our late change has just removed "x" from the screen of the other GM, who now
+        // saves something else, without "x". Twice.
+        page.other([a, { ...b, label: "Theirs" }, c]);
+        page.other([a, { ...b, label: "Theirs" }], undefined, deleted("c"));
+        await page.store.update("a", { label: "Ours" });
+        assert.deepEqual(page.labels(), { a: "Ours", b: "Theirs", x: "x" });
+
+        // Also if it is in our first array and missing in our second one.
+        page.other([a, { ...b, label: "Theirs" }]);
+        page.other([a, { ...b, label: "Theirs" }, x]);
+        page.other([a, { ...b, label: "Theirs" }]);
+        await page.store.update("a", { label: "Ours", color: "#111111" });
+        assert.deepEqual(page.labels(), { a: "Ours", b: "Theirs", x: "x" });
+
+        // But not in the open, if it was hidden again.
+        page.scene.overtaking.length = 0;
+        page.other([...page.flags[kind.open], record("y")]);
+        page.other(page.flags[kind.open], { y: "v1.key.secret" });
+        await page.store.update("a", { label: "Again" });
+        assert.deepEqual([page.labels(), Object.keys(page.flags[kind.sealed]).sort()], [{ a: "Again", b: "Theirs", x: "x" }, ["y", "z"]]);
+    });
+
+    test(`${name}: hiding does not remove what another GM shows again meanwhile`, async () => {
+        const page = await twoGMs();
+        // Our change has to be repeated because of "b", and by then "a" is open again.
+        page.other([a, { ...b, label: "Theirs" }, c]);
+        page.other([{ ...a, label: "Shown" }, { ...b, label: "Theirs" }, c], { a: new ForcedDeletion() });
+        await page.store.update("a", { hidden: true });
+        assert.deepEqual([page.labels(), Object.keys(page.flags[kind.sealed]).sort()], [{ a: "Shown", b: "Theirs", c: "c" }, ["x", "z"]]);
+
+        // Nor does removing the rest of a hidden object, if that arrives late.
+        page.other([...page.flags[kind.open], x], { x: new ForcedDeletion() });
+        page.flags[kind.open].push(x);
+        report("updateScene", page.scene, { flags: { "atlas-overlay": { [kind.open]: page.flags[kind.open] } } }, {}, "other");
+        await settle();
+        assert.deepEqual([page.labels(), Object.keys(page.flags[kind.sealed])], [{ a: "Shown", b: "Theirs", c: "c", x: "x" }, ["z"]]);
+    });
+
+    test(`${name}: two GMs do not answer each other for ever`, async () => {
+        const page = await twoGMs();
+        // The other GM repeats their change as well, and then has ours too. The order of
+        // the objects and of their fields may differ. There is nothing left to repeat.
+        const reversed = record => Object.fromEntries(Object.entries(record).reverse());
+        const both = [c, { ...b, label: "Theirs" }, { ...a, label: "Ours" }].map(reversed);
+        page.other([a, { ...b, label: "Theirs" }, c]);
+        for (let i = 0; i < 9; i++) page.other(both);
+        await page.store.update("a", { label: "Ours", unset: undefined });
+        assert.equal(page.scene.writes.length, 2);
+        assert.deepEqual(page.labels(), { a: "Ours", b: "Theirs", c: "c" });
+        // Both changed the same field: the last one stays, and nobody insists.
+        page.scene.overtaking.length = 0;
+        for (let i = 0; i < 9; i++) page.other([{ ...a, label: "Theirs" }, { ...b, label: "Theirs" }, c]);
+        await page.store.update("a", { label: "Mine" });
+        assert.equal(page.scene.writes.length, 3);
+    });
+
+    test(`${name}: two GMs who change different things at the same moment keep both`, async () => {
+        const page = await twoGMs();
+        // The same object, then another one, then one that is new, each while ours was on its way.
+        page.other([{ ...a, color: "#111111" }, b, c]);
+        page.other([a, { ...b, label: "Theirs" }, c]);
+        page.other([a, { ...b, label: "Theirs" }, c, record("n")]);
+        assert.equal(await page.store.update("a", { label: "Ours" }), true);
+        assert.deepEqual(page.labels(), { a: "Ours", b: "Theirs", c: "c", n: "n" });
+        assert.equal(page.scene.writes.length, 4);
+        page.other([{ ...a, color: "#111111" }, b, c]);
+        await page.store.update("a", { label: "Again" });
+        assert.deepEqual(page.flags[kind.open][0], { ...a, label: "Again", color: "#111111" });
+    });
+
+    test(`${name}: a late change brings back nothing that another GM deleted or hid`, async () => {
+        for (const sealed of [undefined, { a: "v1.key.secret" }]) {
+            const page = await twoGMs();
+            page.other([b, c], sealed, sealed ? {} : deleted("a"));
+            // A third GM had not heard of it either.
+            page.other([a, b, c]);
+            await page.store.update("a", { label: "Ours" });
+            assert.deepEqual(page.flags[kind.open], [b, c]);
+            assert.deepEqual(Object.keys(page.flags[kind.sealed]).sort(), sealed ? ["a", "x", "z"] : ["x", "z"]);
+        }
+        // The other browsers hear from us what was deleted.
+        const page = await twoGMs(), heard = [];
+        const hook = Hooks.on("updateScene", (_scene, _changes, options) => heard.push(options));
+        for (const id of ["a", "x"]) await page.store.delete(id);
+        await page.store.update("b", { hidden: true });
+        Hooks.off("updateScene", hook);
+        assert.deepEqual(heard, [deleted("a"), deleted("x"), {}]);
+    });
+
+    test(`${name}: without another change nothing is saved twice`, async () => {
+        const page = await twoGMs(), other = Object.values(KINDS).find(({ open }) => open !== kind.open);
+        await page.store.update("a", { label: "New" });
+        assert.equal(page.scene.writes.length, 1);
+        // Of another kind, or before ours.
+        page.scene.overtaking.push([{ [other.open]: [{ ...other.record, id: "o" }] }]);
+        await page.store.update("a", { label: "Newer" });
+        page.flags[kind.open] = [a, b, c, record("n")];
+        report("updateScene", page.scene, { flags: { "atlas-overlay": { [kind.open]: page.flags[kind.open] } } }, {}, "other");
+        await page.store.update("b", { label: "New" });
+        assert.equal(page.scene.writes.length, 3);
+        assert.deepEqual(page.labels(), { a: "a", b: "New", c: "c", n: "n" });
+    });
+
     test(`${name}: what is not hidden is saved as before`, async () => {
         newWorld();
         const page = open({ [name]: [{ ...kind.record, id: "old", extra: "kept" }] });
@@ -198,6 +341,46 @@ for (const [name, kind] of Object.entries(KINDS)) {
         assert.doesNotMatch(list.element.textContent, /without a key/);
     });
 }
+
+// Several GMs, each with a copy of the scene. All messages take equally long, so the
+// browsers keep in step, which is the worst case for changes that answer each other.
+function office(count, flags, limit) {
+    const server = clone(flags), gms = [], later = fn => setTimeout(fn, 3);
+    let writes = 0;
+    for (let i = 0; i < count; i++) {
+        const copy = clone(flags), scene = { id: "gm" + i, getFlag: (_id, key) => copy[key], update: (changes, options = {}) => new Promise((resolve, reject) => {
+            later(() => {
+                if (++writes > limit) return reject(Error("Too many changes"));
+                merge({ flags: { "atlas-overlay": server } }, changes);
+                for (const gm of gms) later(() => {
+                    merge({ flags: { "atlas-overlay": gm.copy } }, changes);
+                    report("updateScene", gm.scene, changes, options, gm.scene === scene ? game.user.id : "other");
+                    if (gm.scene === scene) resolve();
+                });
+            });
+        }) };
+        gms.push({ copy, scene, store: new RecordStore({ scene, mapMarkers: {}, loadFromScene() {}, reportCreated() {}, reportFailedWrite() {} }, "markers") });
+    }
+    return { server, gms, writes: () => writes };
+}
+
+for (const count of [2, 3]) test(`${count} GMs who are busy at the same time come to an end and lose nothing`, async () => {
+    newWorld();
+    open();
+    await vault.ready();
+    const ids = [...Array(count * 3).keys()].map(String), sealed = Object.fromEntries(ids.map(id => ["h" + id, vault.seal({ label: "h" + id })]));
+    const { server, gms, writes } = office(count, { "custom-markers": ids.map(id => ({ id, label: id })), hiddenMarkers: sealed }, 400);
+    // Every GM changes, shows and hides other objects than the others, without a pause.
+    const done = await Promise.all(gms.flatMap(({ store }, i) => [0, 1, 2].flatMap(round => {
+        const id = String(i * 3 + round);
+        return [store.update(id, { label: "new" + id }), store.update("h" + id, { hidden: false }), store.create({ id: "c" + id, label: "c" + id }), store.update(id, { hidden: true })];
+    })));
+    assert.ok(done.every(Boolean), `${writes()} changes`);
+    assert.deepEqual([server["custom-markers"].map(({ id }) => id).sort(), Object.keys(server.hiddenMarkers).sort()], [ids.flatMap(id => ["c" + id, "h" + id]).sort(), ids]);
+    // The others hear of the last change a moment later.
+    await settle();
+    for (const { copy } of gms) assert.deepEqual(copy, server);
+});
 
 test("a hidden marker can be dragged, and only what is hidden is written", async () => {
     newWorld();
