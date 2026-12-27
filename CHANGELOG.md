@@ -2,6 +2,33 @@
 
 All notable changes to Atlas Overlay are documented here.
 
+## 0.4.0
+
+- Added regions: circles with a radius in kilometers or miles, and polygons. Each has
+  a fill, a border, a name and an optional journal entry. New tools draw and list
+  them, a right click in a region edits it or creates a marker there.
+- Regions, markers and paths can be hidden from players, in their editors or with one
+  click in the lists. The scene then contains only encrypted data, and the key stays in
+  the folder of the world. See **Hidden regions, markers and paths** in the README.
+- New button **What to Show on My Screen**: every user, players too, can switch off
+  regions, markers or paths for themselves.
+- A finished path opens a window with its name, colors and **Hide from players**. It is
+  saved when you press **Create**.
+- Players no longer see pins without a journal that the GM placed. Foundry does not show
+  them to players either.
+- Journal entries are chosen from a list grouped by folder instead of typing an ID,
+  for regions and for markers.
+- Fixed: while a path is drawn, the tool now shows **Finish Path**, and Escape cancels
+  only the drawing and no longer closes other windows or opens the menu of Foundry.
+- Fixed: the buttons in the lists of markers and paths are in one row again.
+- Fixed: when two GMs change markers or paths at the same moment, one change no longer
+  undoes the other.
+- Fixed: tokens and notes with an SVG picture have their icon on the globe. Foundry uses
+  SVG for notes by default, and only their names were shown. White icons have a dark
+  edge, so that they can be seen on light land.
+- Fixed: a long press pings again while a marker is on the screen. Only on the marker
+  itself, or on the name of a region that the GM can drag, it does not.
+
 ## 0.3.1
 
 - One list, **Golarion Map**, replaces the settings Map Source and Map File. By

@@ -62,9 +62,9 @@ export class PingMarker extends Marker {
     _onPointerDown(e) {
         if (e.button !== 0 || e.pointerType !== "mouse") return;
         // Don't ping while drawing a path
-        if (this.mapMarkers.isPathDrawing) return;
-        // Don't ping when long-pressing on a marker — that's drag/dblclick territory
-        if (this.mapMarkers.isOverCustomMarker({ x: e.offsetX, y: e.offsetY })) return;
+        if (this.mapMarkers.isDrawing) return;
+        // Don't ping when long-pressing on a marker or a region's name — that's drag/dblclick territory
+        if (this.mapMarkers.blocksPing([e.offsetX, e.offsetY])) return;
 
         this._pressed = true;
         this._moved = false;

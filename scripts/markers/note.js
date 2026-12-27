@@ -17,8 +17,9 @@ export class NoteMarker extends ItemMarker {
         if (!item || item.parent?.id !== this.scene.id) return false;
         if (game.user.isGM) return true;
         if (item.hidden || item.object?.isVisible === false) return false;
-        // Like Foundry, treat a pin without a journal as a label for everyone.
-        if (!item.entry) return true;
+        // Like Foundry, show a pin without a journal to everyone, unless a GM made it.
+        // Old pins have no author.
+        if (!item.entry) return !item._source?.author || item.author?.isGM === false;
         return canReadJournal(item.entry) && (!item.pageId || canReadJournal(item.page));
     }
 

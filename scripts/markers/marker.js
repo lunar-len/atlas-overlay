@@ -1,4 +1,5 @@
-import { MODULE_ID } from "../constants.js";
+import { MODULE_ID, SHOWN, STORED } from "../constants.js";
+import { RecordStore } from "../store.js";
 
 // Labels follow the same rule as the names on the map itself: one that does not
 // fit stays hidden until there is room for it. Upper layers are placed first, so
@@ -19,37 +20,17 @@ export class Marker {
 
     reset() {}
 
-    // Array flags are replaced as a whole. Serialize local writes and re-read
-    // the flag at commit time, including after dialogs and async icon loads.
-    commitRecord(flag, id, patch, operation = "edit") {
-        const commit = async () => {
-            if (!this.mapMarkers || !game.user.isGM) return false;
-            const scene = this.scene;
-            const records = foundry.utils.deepClone(scene.getFlag(MODULE_ID, flag) ?? []);
-            const index = records.findIndex(record => record.id === id);
-            if (operation === "create") {
-                if (index >= 0) return false;
-                records.push(patch);
-            } else if (index < 0) {
-                ui.notifications.warn(game.i18n.localize("ATLAS.notification.removed"));
-                return false;
-            } else if (operation === "delete") {
-                records.splice(index, 1);
-            } else {
-                Object.assign(records[index], patch);
-            }
-            await scene.setFlag(MODULE_ID, flag, records);
-            if (operation === "create" && this.mapMarkers?.isFar)
-                ui.notifications.info(game.i18n.localize("ATLAS.notification.zoomIn"));
-            return true;
-        };
-        this._write = (this._write ?? Promise.resolve()).then(commit).catch(error => {
-            console.error(`[${MODULE_ID}] Failed to update ${flag}`, error);
-            ui.notifications.error(game.i18n.localize("ATLAS.notification.saveFailed"));
-            if (this.mapMarkers) this.loadFromScene();
-            return false;
-        });
-        return this._write;
+    reportFailedWrite(flag, error) {
+        console.error(`[${MODULE_ID}] Failed to update ${flag}`, error);
+        ui.notifications.error(game.i18n.localize(error.notification ?? "ATLAS.notification.saveFailed"));
+        if (this.mapMarkers) this.loadFromScene();
+    }
+
+    // Nobody should create an object and see nothing.
+    async reportCreated() {
+        if (!this.mapMarkers) return;
+        if (this.mapMarkers.isFar) ui.notifications.info(game.i18n.localize("ATLAS.notification.zoomIn"));
+        if (!this.shown) await this.setShown(true);
     }
 
     destroy() {
@@ -63,6 +44,18 @@ export class Marker {
     get layerIDs() { return []; }
     // Layers with objects of the scene. They are hidden when zoomed far out.
     get sceneLayerIDs() { return this.layerIDs; }
+
+    // ── Kind of object ────────────────────────────────────────────────
+    /** A key of SHOWN and STORED. Null for tokens, notes and everything else that Atlas does not save. */
+    get kind() { return null; }
+    /** Reads and saves the objects. Null without a kind. */
+    get store() { return this._store ??= this.kind in STORED ? new RecordStore(this, this.kind) : null; }
+    /** How many hidden objects of this scene the GM cannot read, because the key is missing. */
+    get lockedCount() { return this.store?.lockedCount ?? 0; }
+
+    // On and off, for this user only and kept in the browser.
+    get shown() { return !this.kind || game.settings.get(MODULE_ID, SHOWN[this.kind]) !== false; }
+    setShown(shown) { return game.settings.set(MODULE_ID, SHOWN[this.kind], shown); }
 
     sceneToLngLat(...args) { return this.mapMarkers.sceneToLngLat(...args); }
     lngLatToScene(...args) { return this.mapMarkers.lngLatToScene(...args); }

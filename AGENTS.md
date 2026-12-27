@@ -36,13 +36,19 @@ There are two renderers. MapLibre 5 in `lib/maplibre-gl` is a global script and 
 | `scripts/tiles/` | Map sources, split MLT archives, browser cache, MapLibre 6 loader |
 | `scripts/markers-on-globe.js` | `MapMarkers`: owns the markers, dispatches map events, converts coordinates |
 | `scripts/markers/` | One class per kind of object. `marker.js` is the base class, `item.js` the base for tokens and notes |
+| `scripts/regions/` | `geometry.js`: circles and polygons on the planet |
+| `scripts/constants.js` | `SHOWN`: the kinds of objects and their client settings. `STORED`: the kinds that Atlas saves and their scene flags |
+| `scripts/store.js` | `RecordStore`: reads and writes regions, markers and paths, open or hidden |
+| `scripts/secrets.js` | `vault`: the key of the world and the encryption of what players must not read |
+| `scripts/hiding.js` | Interface for hidden objects: the checkbox, the eye button, the window of the key |
+| `scripts/visibility.js` | The window in which every user chooses what to see on their own screen |
 | `scripts/dialogs.js` | `SceneDialogs`: one window per key, closed with the scene |
 | `scripts/utils.js` | Escaping, colors, scale fields, context menu, journal access |
-| `lib/` | Vendored or generated code. Do not edit by hand, except `lib/turf/turf-entry.js` |
+| `lib/` | Vendored or generated code. Do not edit by hand, except the entry files `lib/turf/turf-entry.js` and `lib/tweetnacl/tweetnacl-entry.js`. `rollup.config.js` builds both |
 | `map-module/` | Manifests, license and notice of the data modules: `atlas-overlay-map-standard`, which the main manifest recommends, and the optional `atlas-overlay-map-light` and `atlas-overlay-map` (full), which the settings and the README link to. Foundry ticks every recommended module that is missing, so recommend only one. The build scripts fill in the version |
 | `build/` | Packaging and map tools |
 | `server/` | Nginx and Caddy proxy examples and a connectivity check, shipped as a separate ZIP |
-| `tests/` | Automated tests with stand-ins for Foundry and MapLibre, plus the browser preview |
+| `tests/` | Automated tests with stand-ins for Foundry and MapLibre, plus the browser preview. `scene.js` saves flags like Foundry, `page.js` runs the real `MapMarkers` on a simulated page. `npm test` runs only the files listed in `package.json` |
 
 ## Stored data
 
@@ -53,21 +59,28 @@ Existing scenes must keep working. Ask the maintainer before changing a shape be
 | Scene flag | `enabled` | Boolean |
 | Scene flag | `custom-markers` | Array of records with `id`, `lng`, `lat` and style fields |
 | Scene flag | `paths` | Array of records with `id`, `points`, `totalDistance` in kilometers and style fields |
+| Scene flag | `regions` | Object of records with their ids as keys, so that Foundry merges the changes of several GMs. The comment above `RegionMarker` in `scripts/markers/region.js` lists the fields. `radius` in kilometers |
+| Scene flags | `hiddenRegions`, `hiddenMarkers`, `hiddenPaths` | Objects of encrypted records by id, `v1.<name of the key>.<base64>`. The same id never stays in the open flag of its kind |
+| File | `worlds/<world>/atlas-overlay/key-<random>.json` | The key for all hidden objects. The folder is private in Foundry |
+| Hidden client setting | `browserKeys` | Object: world id to keys that could not be saved in the world folder |
 | Token and Note flags | `iconScale`, `labelScale` | Multiplier from 0.01 to 2 |
 | World settings | `mapSource`, `mapProxy`, `mapLocalFile`, `wikiAccess`, `pathStyle`, `distanceUnits` | See `scripts/module.js` |
+| Hidden client settings | `showRegions`, `showMarkers`, `showPaths` | Boolean. Whether this user sees that kind. Test builds of 0.4.0 also had `showTokens` and `showNotes`, and browsers may still have them switched off: do not use these names again |
 | Hidden world setting | `mapTilesUrl` | Map path from 0.2.x. Read-only, supplies the defaults for the new settings. The old bundled path is replaced by `auto`, which stands for the best installed map (`MAPS` in `scripts/tiles/providers.js`) |
 
-Scene flags and world settings reach every connected client. Hiding something in the interface does not keep it secret from players.
+Scene flags and world settings reach every connected client. Hiding something in the interface does not keep it secret from players. Foundry checks no read permission: journals without access, locked compendiums and the settings of the GM arrive in every browser too. Secret data goes through `vault` in `scripts/secrets.js`. Never write it in the open, not even for a moment or as a fallback when the key fails.
 
 ## Rules that prevent known bugs
 
-- **Writes.** Change `custom-markers` and `paths` only through `Marker.commitRecord()`. It queues writes and re-reads the flag, because Foundry replaces the whole array. Editors save only the fields that changed (`changedFields()`).
-- **Dialogs.** Open them with `mapMarkers.dialogs.open(key, …)` and a stable key such as `marker:<id>`. A direct `new DialogV2` brings back duplicate windows and lost drafts.
+- **Writes.** Change regions, markers and paths only through `create()`, `update()` and `delete()` of the `store` of their class. Only `RecordStore` knows where they are kept. It queues writes, re-reads the flags and moves an object between the open and the hidden flag in one update. Foundry replaces the arrays `custom-markers` and `paths` as a whole, so a change made without that of another GM undoes it. `_save()` notices that and saves again what both have. No object gets lost that way, unless that browser is closed in the same instant. While several GMs save without a pause, a changed field still can. Whoever deletes says so in the options of the update, because an object that is missing in an array may only be unknown there. Editors save only the fields that changed (`changedFields()`).
+- **Hidden or switched off.** Hidden from players means encrypted, for everybody. Switched off (`shown`) concerns only the screen of one user and protects nothing. Never use one for the other.
+- **Dialogs.** Open them with `mapMarkers.dialogs.open(key, …)` and a stable key such as `marker:<id>`. A button callback that returns `false` keeps its window open, for example when nothing was saved. A direct `new DialogV2` brings back duplicate windows and lost drafts.
 - **Teardown.** Register Foundry hooks with `mapMarkers.addFoundryHook()`. After every `await`, check that `this.mapMarkers` still exists, since the scene may have closed.
+- **Drawing modes.** A marker that draws has `isDrawingMode`. Everything else checks `mapMarkers.isDrawing` and leaves the mouse to it. Never start a second mode while one is on.
 - **Permissions.** Decide whether a note is visible before building its map features, not when it is clicked. Open journals through `openJournal()`.
 - **Untrusted text.** Pass names and labels through `escapeHtml()` and colors through `safeColor()` before inserting them into HTML. Tile data can come from third parties, so wiki links go through `articleUrl()`.
-- **Event order.** The order of `MapMarkers.markers` is the right-click priority. `Path` stays before `Custom`, which treats a click on empty space as "create a marker".
-- **MapLibre.** Keep SDF and raster icons in separate symbol layers. Use `["zoom"]` only as the direct input of a top-level `interpolate` or `step`.
+- **Event order.** The order of `MapMarkers.markers` is the right-click priority. `Path` and `RegionTools` stay before `Custom`, which treats a click on empty space as "create a marker". `Region` is first, because the order is also the drawing order: later objects cover earlier ones.
+- **MapLibre.** Load pictures with `loadPicture()`. `map.loadImage()` cannot read SVG, the default of Foundry for notes and tokens. Keep SDF and raster icons in separate symbol layers. Use `["zoom"]` only as the direct input of a top-level `interpolate` or `step`.
 - **Map sources.** Pass the session's `signal` to every request. A source that fails must leave no second map and no Foundry hooks behind. Take the style, fonts, sprites and tiles from the same map build.
 - **Text.** Put interface strings in `languages/en.json` under `ATLAS.*` and translate them in `languages/ru.json`. A test compares the keys.
 

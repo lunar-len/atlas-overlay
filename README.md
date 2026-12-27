@@ -2,7 +2,7 @@
 
 An interactive 3D globe / 2D map overlay for **Foundry Virtual Tabletop v14**.
 Drape a vector world map over any scene, drop persistent markers, draw measured
-paths, and ping locations for the whole party to see.
+paths and regions, and ping locations for the whole party to see.
 
 The Golarion map works out of the box and comes in three sizes, see
 [Choosing a map](#choosing-a-map). Advanced users can stream the latest map from
@@ -29,9 +29,16 @@ PathfinderWiki instead, or supply their own file.
   Escape / right-click to cancel. Edit line color, label color, halo, and
   show/hide name and distance independently. **Module Settings → Atlas Overlay →
   Distance Units** shows lengths in kilometers (default) or miles for the world.
+- **Regions** — circles and polygons for realms, zones and areas of effect, with
+  a fill, a border, a name and a linked Journal Entry. A circle keeps its radius
+  in kilometers or miles at every zoom level, on the globe and on the flat map.
+- **Hide from players** — regions, markers and paths can be
+  [hidden](#hidden-regions-markers-and-paths). Players receive only encrypted data.
+- **What to Show on My Screen** — every user, players too, can switch off
+  [regions, markers or paths](#what-to-show-on-my-screen) for themselves.
 - **Pings** — long-press the globe (500 ms) to ping for the entire table;
   Alt = alert ping, Shift = pull camera (GM).
-- **Manager dialogs** — list, pan to, edit, or delete every marker / path
+- **Manager dialogs** — list, pan to, edit, or delete every marker / path / region
   on the current scene from a single GM-only panel. The panel stays open until
   you close it.
 - **Wiki links** - Alt-click a location with a PathfinderWiki article to open
@@ -49,8 +56,8 @@ PathfinderWiki instead, or supply their own file.
   Foundry scene, and each accessible journal pin (note), is automatically reflected
   as a marker on the globe and stays in sync with the source (create,
   move, update, delete). Clicking a mirrored note opens the linked Journal
-  Entry if the user has at least Limited permission on it. Pins without a
-  journal are visible to everyone.
+  Entry if the user has at least Limited permission on it. A pin
+  without a journal is visible to players only if a player placed it, as in Foundry.
 - **English and Russian interface** — follows the language of Foundry. The names
   on the map are English, except for the one on a small globe.
 
@@ -178,6 +185,13 @@ If even the light map is too much, skip the map modules and use the overview.
 | Draw Path | GM | Enter path-drawing mode (icon swaps to a flag while drawing) |
 | Manage Markers | GM | Open the markers manager dialog |
 | Manage Paths | GM | Open the paths manager dialog |
+| Draw Circle | GM | Click the center, then click again at the radius you want |
+| Draw Polygon | GM | Click the corners (icon swaps to a flag while drawing) |
+| Manage Regions | GM | Open the regions manager dialog |
+| What to Show on My Screen | All players | Choose [what you see](#what-to-show-on-my-screen). The button is lit while something is switched off |
+
+You draw one thing at a time: choosing another drawing tool finishes a path or a
+polygon and cancels a circle.
 
 ### Interactions
 
@@ -191,22 +205,28 @@ If even the light map is too much, skip the map modules and use the overview.
 | Right-click | Empty space (GM) | New marker dialog |
 | Right-click | On a custom marker (GM) | Edit / Delete / Open Journal |
 | Right-click | On a path (GM) | Edit Path / Delete |
+| Right-click | In a region (GM) | Edit Region / Create Marker Here, and Open Journal if one is linked |
+| Right-click | In a region with a Journal (players) | Open Journal, if permitted |
 | Right-click | On a mirrored token / note (GM) | Adjust globe icon & label scale |
-| Double-click | Custom marker with Journal | Open the linked Journal Entry |
+| Double-click | Custom marker or name of a region with Journal | Open the linked Journal Entry |
 | Left-click | On a mirrored scene note | Open the linked Journal Entry (if permitted) |
 | Left-click + drag | Custom marker (GM) | Move marker; release auto-saves. Suppressed when the marker is locked. |
-| Escape / right-click | While drawing a path | Cancel without saving |
-| Double-click / Enter | While drawing a path | Finish and save the path |
+| Left-click + drag | Name of a region (GM) | Move the region; release auto-saves. Suppressed when the region is locked. |
+| Escape / right-click | While drawing | Cancel without saving |
+| Double-click / Enter | While drawing a path | Finish it and open its window |
+| Double-click / Enter / click on the first corner | While drawing a polygon | Finish it and open its window |
+| Second click / Enter | While drawing a circle | Finish it and open its window |
 
 ### Marker editor
 
 - Label + show/hide label toggle
 - **Render label only (hide icon)** — turn a marker into a text-only annotation
 - **Lock position (prevent drag)** — guard against accidentally moving a placed marker
+- **Hide from players**, [see below](#hidden-regions-markers-and-paths)
 - Icon (FilePicker; auto-resizes any image to 48 px maximum dimension)
 - Pin color, text color, outline/halo color
 - **Icon scale / Label scale** — manual size, 1%–200% (default 100%)
-- Journal Entry ID (optional)
+- Journal entry (optional), chosen from a list grouped by folder
 
 > Saving a marker with both *Show label* off **and** *Render label only* on
 > will make it invisible on the map. A confirmation dialog warns you before
@@ -238,9 +258,62 @@ sees every name.
 - Label + show/hide label toggle
 - Line color, text color, outline/halo color
 - Show/hide distance label
+- **Hide from players**, [see below](#hidden-regions-markers-and-paths)
+
+A new path is saved only when you press **Create**. Until then its line stays on your
+own map.
 
 > Pin color and outline apply to the **default circle marker only**. Custom
 > uploaded images render with their original colors.
+
+### Region editor
+
+- Name + show/hide name toggle
+- Radius of a circle, in the unit of **Distance Units**
+- Colors of the fill, the border, the name and its outline
+- Fill opacity, border width (0–12 pixels, 0 draws no border), solid or dashed border
+- **Lock position** — the GM cannot drag the region by its name
+- **Hide from players**, [see below](#hidden-regions-markers-and-paths)
+- Journal entry (optional), chosen from a list grouped by folder
+
+A new region is saved only when you press **Create**. Until then the map shows how
+it will look. Smaller regions are drawn over larger ones. If several overlap, the
+right-click menu lists all of them by name. The map ends at about 85° north and south:
+Atlas does not save a region that would lie completely beyond that.
+
+### Hidden regions, markers and paths
+
+Foundry sends everything that is saved in a scene to every player, so an object that
+is merely not drawn could still be found. Atlas encrypts hidden objects instead.
+Tick **Hide from players** in the editor, or use the eye button in the lists
+(**Manage Regions**, **Manage Markers**, **Manage Paths**) to hide an object or to show
+it during the game. The GM sees hidden objects paler and with a note under the name.
+
+Atlas creates the key when you first hide something and keeps it in the folder of the
+world, where players cannot list it. A backup of the world includes the key. There is
+one key for all kinds. **Key…** in any of the three lists copies it and adds another:
+
+- To use a scene with hidden objects in another world, copy the key in the old world
+  and add it in the new one.
+- Without the key, hidden objects cannot be restored. Keep a copy in a safe place.
+- Anyone who has the key can read the hidden objects. Do not send it to players.
+
+Players can still find out how many hidden regions, markers and paths a scene has and
+when they were changed. An object that was visible before may be remembered. Hiding it
+does **not** hide the text of its Journal Entry: Foundry sends every entry to all
+players, even those they are not allowed to open. The picture of a marker also stays in
+the files of the server, where a player who knows its address can open it.
+
+Tokens and notes have no such switch, because Foundry has its own. Atlas does not draw a
+token for players while it is hidden on the scene, or a note they may not see.
+
+### What to Show on My Screen
+
+The last button of the toolbar opens a window with a switch for regions, markers and
+paths. It changes only your own screen and stays as you left it in this browser, for all
+scenes and worlds of this Foundry. It never shows players what the GM has hidden.
+Creating an object, or finding one with the crosshairs button in a list, switches its
+kind on again.
 
 ---
 
@@ -248,7 +321,7 @@ sees every name.
 
 The GM chooses the map of the world in **Module Settings → Atlas Overlay →
 Golarion Map**. After **Save** every client changes to it at once and stays in the
-same place. If somebody is drawing a path or has an Atlas window open, the map
+same place. If somebody is drawing or has an Atlas window open, the map
 changes when they finish. **Current Map** below the list shows what is drawn now
 and from which PathfinderWiki build. Each client handles outages independently, so
 a player may see a different level of detail.
@@ -300,7 +373,8 @@ and `&lang=ru&units=mi` changes the language and the units. Run `python tests/fi
 and use `?source=proxy&fixture` for the split MLT example. The preview uses a simulated
 Foundry scene. In Foundry itself, verify as GM and player in separate
 sessions, change Wiki Link Access, revoke journal access, create markers,
-edit a path, switch projections and reload the scene. Check **Current Map** in
+edit a path, draw a path and a region, hide and show one object of each kind, switch
+kinds off as GM and as player, switch projections and reload the scene. Check **Current Map** in
 the settings and confirm that edits persist across a source change.
 
 Run `node build/vendor-maplibre.mjs` then `python build/package.py --require-renderer`

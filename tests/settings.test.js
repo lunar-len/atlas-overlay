@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { TestElement, testDocument } from "./dom.js";
+import { Localization } from "./i18n.js";
 
 const ID = "atlas-overlay";
 const lang = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
@@ -20,7 +21,7 @@ globalThis.Hooks = { on: (name, fn) => { hooks[name] = fn; }, once: (name, fn) =
 globalThis.foundry = { utils: { debounce: fn => fn } };
 globalThis.ui = { controls: { render() {} }, notifications: { info: notify("info"), warn: notify("warn"), error: notify("error") } };
 globalThis.game = {
-    user: { isGM: true }, modules: new Map([[ID, {}]]), i18n: { localize: key => format(key), format },
+    user: { isGM: true }, modules: new Map([[ID, {}]]), i18n: new Localization(lang),
     clipboard: { copyPlainText: async text => { copied.push(text); } },
     settings: { register: (_id, key, spec) => specs.set(key, spec), get: (_id, key) => stored.has(key) ? stored.get(key) : specs.get(key).default }
 };
@@ -264,4 +265,27 @@ test("the overview is reported anew when the GM chooses it instead of a missing 
     // Both settings draw the overview, but the first one calls it a fallback.
     save({ mapLocalFile: "" });
     await until(() => maps.length === 2);
+});
+
+test("the folder with the key is closed again when a GM enters a world from another server", async () => {
+    const asked = [], { user, world: before } = game;
+    foundry.applications = { apps: { FilePicker: { implementation: {
+        browse: async (_source, folder) => { asked.push(folder); return { private: false, files: [folder + "/key-abc.json"] }; },
+        configurePath: async (_source, folder, options) => { asked.push([folder, options]); }
+    } } } };
+    foundry.utils.getRoute = path => path;
+    game.world = { id: "moved" };
+    try {
+        game.user = { isGM: false };
+        await hooks.ready();
+        assert.deepEqual(asked, []);
+        const { vault } = await import("../scripts/secrets.js");
+        vault._loading = null;
+        game.user = { isGM: true };
+        await hooks.ready();
+        assert.deepEqual(asked, ["worlds/moved/atlas-overlay", ["worlds/moved/atlas-overlay", { private: true }]]);
+    } finally {
+        Object.assign(game, { user, world: before });
+        delete foundry.applications;
+    }
 });

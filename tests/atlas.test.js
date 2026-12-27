@@ -7,19 +7,26 @@ import { PlanetLabel } from "../scripts/planet-label.js";
 import { Wiki, Custom, Path, Note, Token } from "../scripts/markers/index.js";
 import { articleUrl, canOpenWiki } from "../scripts/markers/wiki.js";
 import * as markerModule from "../scripts/markers/marker.js";
-import { openJournal } from "../scripts/utils.js";
+import { openJournal, journalFieldHtml } from "../scripts/utils.js";
+import { Localization } from "./i18n.js";
+import { clone, testScene } from "./scene.js";
 
 let access = "trusted";
 const warnings = [];
-const clone = data => JSON.parse(JSON.stringify(data));
+// Like a Collection of Foundry, it iterates over the documents, not over pairs.
+function journals(...entries) {
+    const map = new Map(entries.map(entry => [entry.id, entry]));
+    return Object.assign(map, { [Symbol.iterator]: () => map.values() });
+}
 globalThis.CONST = {
     USER_ROLES: { TRUSTED: 2 },
     TOKEN_DISPLAY_MODES: { NONE: 0, CONTROL: 10, OWNER_HOVER: 20, HOVER: 30, OWNER: 40, ALWAYS: 50 }
 };
 globalThis.game = {
-    user: { role: 1, isGM: false },
+    user: { role: 1, isGM: false }, world: { id: "w" },
     settings: { get: () => access },
-    i18n: { localize: key => key, format: (key, args) => key + args.name }
+    i18n: Object.assign(new Localization(), { format(key, args) { return this.localize(key) + args.name; } }),
+    journal: journals()
 };
 globalThis.ui = { notifications: { warn: key => warnings.push(key) } };
 globalThis.$ = value => value;
@@ -49,11 +56,11 @@ class TestDialog extends EventTarget {
         return this.options.buttons.find(b => b.action === action).callback({}, { form });
     }
 }
-globalThis.foundry = { applications: { api: { DialogV2: TestDialog } }, utils: { deepClone: clone, debounce: fn => fn } };
+globalThis.foundry = { applications: { api: { DialogV2: TestDialog } }, utils: { deepClone: clone, debounce: fn => fn, randomID: () => "random" } };
 
 test("register world access on init, preserving trusted default", async () => {
     const hooks = {}, registered = {};
-    globalThis.Hooks = { on() {}, once: (key, fn) => { hooks[key] = fn; } };
+    globalThis.Hooks = { on() {}, off() {}, once: (key, fn) => { hooks[key] = fn; } };
     game.settings.register = (_mod, key, spec) => { registered[key] = spec; };
     await import("../scripts/module.js");
     hooks.init();
@@ -205,11 +212,9 @@ test("closing the scene cancels outstanding confirmations", async () => {
 
 function fixture(Type) {
     game.user = { role: 4, isGM: true };
-    const scene = {
-        rows: [{ id: "1", label: "Old", color: "#112233", lng: 1, lat: 1, points: [[1, 2], [3, 4]], totalDistance: 314 }],
-        getFlag() { return this.rows; },
-        async setFlag(_mod, _key, rows) { await Promise.resolve(); this.rows = clone(rows); }
-    };
+    const key = Type === Path ? "paths" : "custom-markers";
+    const flags = { [key]: [{ id: "1", label: "Old", color: "#112233", lng: 1, lat: 1, points: [[1, 2], [3, 4]], totalDistance: 314 }] };
+    const scene = Object.defineProperty(testScene(flags), "rows", { get: () => flags[key] });
     const dialogs = new SceneDialogs();
     const marker = Object.assign(Object.create(Type.prototype), {
         mapMarkers: { dialogs, scene }, dragging: {}, _refreshFeatures() {}, _refreshPaths() {},
@@ -245,12 +250,11 @@ for (const [Type, key] of [[Path, "path"], [Custom, "marker"]]) {
 
 test("queued updates preserve nearby edits, deletion wins over stale editors", async () => {
     const { marker, scene } = fixture(Path);
-    await Promise.all([marker.commitRecord("paths", "1", { label: "New" }),
-        marker.commitRecord("paths", "1", { color: "#123456" })]);
+    await Promise.all([marker.store.update("1", { label: "New" }), marker.store.update("1", { color: "#123456" })]);
     assert.equal(scene.rows[0].label, "New");
     assert.equal(scene.rows[0].color, "#123456");
-    await marker.commitRecord("paths", "1", null, "delete");
-    assert.equal(await marker.commitRecord("paths", "1", { label: "Stale" }), false);
+    await marker.store.delete("1");
+    assert.equal(await marker.store.update("1", { label: "Stale" }), false);
     assert.equal(warnings.at(-1), "ATLAS.notification.removed");
     assert.deepEqual(scene.rows, []);
 });
@@ -409,7 +413,7 @@ test("changing the name display mode or actor ownership updates the token label 
 
 test("create, drag and delete preserve other synchronized marker changes", async () => {
     const { marker, scene } = fixture(Custom);
-    await marker.commitRecord("custom-markers", "2", { id: "2", lng: 1, lat: 1 }, "create");
+    await marker.store.create({ id: "2", lng: 1, lat: 1 });
     await marker.loadFromScene();
     marker.dragging = { id: "2", active: true, position: { lng: 30, lat: 60 } };
     scene.rows[1].label = "Updated elsewhere";
@@ -417,7 +421,7 @@ test("create, drag and delete preserve other synchronized marker changes", async
     const canvas = { style: {} };
     marker.mapMarkers.map = { dragPan: { enable() {} }, getCanvas: () => canvas };
     marker.onRelease();
-    await marker._write;
+    await marker.store._last;
     assert.deepEqual(scene.rows[1], { id: "2", lng: 30, lat: 60, label: "Updated elsewhere" });
     await marker.deleteMarker("2", { confirm: false });
     assert.equal(scene.rows.length, 1);
@@ -631,16 +635,15 @@ test("markers, paths, pins and tokens disappear when the planet is small and ret
         getSource: id => sources.get(id), addSource: id => sources.set(id, { setData() {} }), removeSource: id => sources.delete(id),
         getStyle: () => ({ layers: [...layers.values()] }), getLayoutProperty: (id, key) => layers.get(id).layout?.[key], setPaintProperty() {}
     };
-    // The map's own layers and the line being drawn stay.
+    // The map's own layers and the shape being drawn stay.
     for (const id of new Wiki({ map }).layerIDs) layers.set(id, { id, visibility: "visible" });
-    const kept = id => /^(location|symbol)|path-preview/.test(id);
-    const scene = { id: "s", padding: 0, width: 4000, height: 2000, grid: { sizeX: 0 }, rows: [], tokens: [], notes: [],
-        getFlag() { return this.rows; }, async setFlag(_mod, _key, rows) { this.rows = rows; } };
+    const kept = id => /^(location|symbol)|(path|region)-preview/.test(id);
+    const scene = testScene({}, { padding: 0, width: 4000, height: 2000, grid: { sizeX: 0 }, tokens: [], notes: [] });
     const look = (zoom, lat = 32) => {
         Object.assign(view, { zoom, lat });
         for (const fn of on.move) fn();
         const ours = [...layers.values()].filter(layer => !kept(layer.id) && layer.id !== "planet-label"), shown = ours.filter(layer => layer.visibility === "visible");
-        assert.equal(ours.length, 14);
+        assert.equal(ours.length, 17);
         assert.ok(shown.length === 0 || shown.length === ours.length, "all together");
         assert.ok([...layers.values()].filter(layer => kept(layer.id)).every(layer => layer.visibility === "visible"));
         return shown.length > 0;
@@ -690,13 +693,13 @@ test("markers, paths, pins and tokens disappear when the planet is small and ret
         look(1);
         custom.panBeside(dialog, [10, 76]);
         assert.deepEqual(flight, { center: [10, 76], duration: 800, zoom: 3 });
-        await custom.commitRecord("custom-markers", "1", { id: "1", label: "A" }, "create");
+        await custom.store.create({ id: "1", label: "A" });
         assert.deepEqual(infos, ["ATLAS.notification.zoomIn"]);
-        await custom.commitRecord("custom-markers", "1", { label: "B" });
+        await custom.store.update("1", { label: "B" });
         look(3);
         custom.panBeside(dialog, [10, 76]);
         assert.deepEqual(flight, { center: [10, 76], duration: 800 });
-        await custom.commitRecord("custom-markers", "2", { id: "2", label: "C" }, "create");
+        await custom.store.create({ id: "2", label: "C" });
         assert.equal(infos.length, 1);
     } finally {
         markers?.destroy();
@@ -720,11 +723,11 @@ test("a small globe shows one name in the middle instead of the names of the map
         addSource() {}, getSource: () => ({ setData: value => data.push(value) }), addLayer: layer => layers.set(layer.id, layer),
         getCenter: () => center, getZoom: () => zoom, setPaintProperty: (id, key, value) => { assert.deepEqual([id, key], ["planet-label", "text-translate"]); shift = value; }
     };
-    const { localize } = game.i18n, planet = lang => JSON.parse(readFileSync(new URL(`../languages/${lang}.json`, import.meta.url)))["ATLAS.planet"];
+    const { i18n } = game, planet = lang => JSON.parse(readFileSync(new URL(`../languages/${lang}.json`, import.meta.url)))["ATLAS.planet"];
     // The name follows the language of the interface.
-    game.i18n.localize = key => key === "ATLAS.planet" ? planet("ru") : key;
+    game.i18n = new Localization({ "ATLAS.planet": planet("ru") }, "ru");
     const label = new PlanetLabel(map);
-    game.i18n.localize = localize;
+    game.i18n = i18n;
     assert.deepEqual(["en", "ru"].map(planet), ["Golarion", "Голарион"]);
     const visible = () => [...layers.values()].filter(layer => layer.layout.visibility !== "none").map(layer => layer.id);
     const update = diameter => { zoom = Math.log2(diameter * Math.PI / 512 * Math.cos(center.lat * Math.PI / 180)); label.update(diameter); };
@@ -765,15 +768,14 @@ test("path lengths are shown in kilometers or miles without changing the saved p
     const before = { get: game.settings.get, i18n: game.i18n }, labels = [];
     const text = lang => JSON.parse(readFileSync(new URL(`../languages/${lang}.json`, import.meta.url)));
     const use = (lang, units) => {
-        const texts = text(lang);
         game.settings.get = (_, key) => { assert.equal(key, "distanceUnits"); return units; };
-        game.i18n = { lang, localize: key => texts[key], format: (key, { distance }) => texts[key].replace("{distance}", distance) };
+        game.i18n = new Localization(text(lang), lang);
     };
     const saved = [{ id: "1", label: "Road", points: [[0, 0], [10, 0]], totalDistance: 1609.344 }];
     const manager = { rendered: true, element: { querySelector: () => manager }, innerHTML: "" };
     const path = Object.assign(Object.create(Path.prototype), { mapMarkers: {
         map: { getSource: id => ({ setData: data => { if (id === "path-label-source") labels.push(data.features[0].properties.label); } }) },
-        scene: { getFlag: () => saved }, dialogs: { windows: new Map([["manager:paths", manager]]) } } });
+        scene: testScene({ paths: saved }), dialogs: { windows: new Map([["manager:paths", manager]]) } } });
     try {
         use("en", "km");
         assert.deepEqual([0, 0.4567, 1, 1234.56].map(km => path._formatDistance(km)), ["0 m", "457 m", "1.0 km", "1234.6 km"]);
@@ -823,4 +825,82 @@ test("marker, path, pin and token labels hide instead of overlapping", () => {
         assert.deepEqual(layers.get(custom.labelLayerID).layout["symbol-sort-key"], ["case", ["get", "labelOnly"], 0, 1]);
         assert.deepEqual(markerModule.labelAround(1)["text-variable-anchor-offset"].slice(0, 2), ["top", [0, 1]]);
     } finally { game.settings.get = get; }
+});
+
+test("a journal entry is chosen from a list, and a deleted one is kept", () => {
+    const before = { i18n: game.i18n, journal: game.journal };
+    const texts = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
+    const nations = { name: "Nations", ancestors: [] }, cheliax = { name: "Cheliax & Co", ancestors: [nations] };
+    try {
+        game.i18n = new Localization(texts);
+        game.journal = journals({ id: "j3", name: "Chapter 10", folder: cheliax }, { id: "j1", name: "Zon-Kuthon" },
+            { id: "j2", name: "Chapter 2", folder: cheliax }, { id: "j4", name: "<b>Andoran</b>", folder: nations }, { id: "j5", name: "Absalom" });
+        const html = value => journalFieldHtml({ labelText: "Journal", value });
+        const options = text => [...text.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)|<optgroup label="([^"]*)">/g)]
+            .map(([, id, selected, name, group]) => group ? [group] : [id, name, ...selected ? ["*"] : []]);
+        assert.deepEqual(options(html("j2")), [["", "None"], ["j5", "Absalom"], ["j1", "Zon-Kuthon"],
+            ["Nations"], ["j4", "&lt;b&gt;Andoran&lt;/b&gt;"], ["Nations / Cheliax &amp; Co"], ["j2", "Chapter 2", "*"], ["j3", "Chapter 10"]]);
+        // Saving another field of the marker must not drop the link.
+        assert.deepEqual(options(html('gone"')).slice(0, 2), [["", "None"], ["gone&quot;", "Deleted entry (gone&quot;)", "*"]]);
+        for (const none of [null, undefined, ""]) assert.deepEqual(options(html(none))[0], ["", "None", "*"]);
+        const form = Object.create(Custom.prototype)._buildForm({ journalId: "j1" });
+        assert.match(form, /<select name="journalId">/);
+        assert.match(form, /value="j1" selected/);
+    } finally { Object.assign(game, before); }
+});
+
+test("starting and leaving path drawing rebuilds the toolbar", () => {
+    game.user = { role: 4, isGM: true };
+    const calls = [], info = ui.notifications.info;
+    ui.controls = { render: options => calls.push(options) };
+    ui.notifications.info = () => {};
+    const path = Object.assign(Object.create(Path.prototype), { mapMarkers: { wiki: { refreshHover() {} }, dialogs: new SceneDialogs(),
+        map: { dragPan: { enable() {}, disable() {} }, getSource() {} } } });
+    try {
+        path.toggleDrawMode();
+        path.cancelDrawing();
+        // Without a reset Foundry 14 keeps the old title and icon of the tool.
+        assert.deepEqual(calls, [{ reset: true }, { reset: true }]);
+    } finally { ui.notifications.info = info; delete ui.controls; }
+});
+
+test("only one object is drawn at a time, and the keys and the right button end it", async () => {
+    const mm = Object.create(MapMarkers.prototype);
+    const log = [];
+    const drawer = name => ({ isDrawingMode: false, onContextMenu: () => log.push("menu"),
+        finishDrawing() { log.push("finish " + name); this.isDrawingMode = false; }, cancelDrawing() { log.push("cancel " + name); this.isDrawingMode = false; } });
+    const region = drawer("region"), path = Object.assign(Object.create(Path.prototype), { mapMarkers: mm, isDrawingMode: false });
+    const info = ui.notifications.info;
+    game.user = { role: 4, isGM: true };
+    Object.assign(mm, { markers: [path, region], wiki: { refreshHover() {} }, dialogs: new SceneDialogs(), _featuresAt: () => ({}),
+        map: { dragPan: { enable() {}, disable() {} }, getSource() {} } });
+    ui.controls = { render() {} };
+    ui.notifications.info = () => {};
+    const press = (key, target) => {
+        let stopped = false;
+        mm._onKeyDown({ key, target, stopPropagation: () => { stopped = true; } });
+        return stopped;
+    };
+    const rightClick = () => mm._onContextMenu({ originalEvent: { preventDefault() {} } });
+    try {
+        assert.equal(mm.drawing, null);
+        assert.equal(press("Escape"), false, "Foundry handles the key when nothing is drawn");
+        region.isDrawingMode = true;
+        path.toggleDrawMode();
+        assert.deepEqual(log.splice(0), ["finish region"]);
+        assert.equal(mm.drawing, path);
+        // The same keys in a field of a window belong to that window.
+        assert.equal(press("Enter", { closest: () => ({}) }), false);
+        assert.equal(press("a"), false);
+        assert.equal(mm.drawing, path);
+        assert.equal(press("Enter"), true);
+        assert.equal(mm.drawing, null);
+        region.isDrawingMode = true;
+        assert.equal(press("Escape"), true);
+        region.isDrawingMode = true;
+        rightClick();
+        assert.deepEqual(log.splice(0), ["cancel region", "cancel region"]);
+        rightClick();
+        assert.deepEqual(log, ["menu"]);
+    } finally { ui.notifications.info = info; delete ui.controls; }
 });

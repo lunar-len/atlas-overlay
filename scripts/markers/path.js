@@ -1,8 +1,8 @@
 import { Marker, LABEL_PLACEMENT } from "./marker.js";
-import { showContextMenu, escapeHtml, changedFields, confirmDelete, safeColor } from "../utils.js";
+import { showContextMenu, escapeHtml, changedFields, confirmDelete, safeColor, refreshControls, formatDistance } from "../utils.js";
 import * as turf from "../../lib/turf/turf-bundle.js";
+import { canHide, hiddenIconHtml, hideButtonHtml, hideFieldHtml, keyButton, labelLines, lockedNoteHtml } from "../hiding.js";
 import { MODULE_ID } from "../constants.js";
-const FLAG_KEY = "paths";
 const DEFAULT_COLOR = "#e0b040";
 const DEFAULT_TEXT_COLOR = "#ffffff";
 const DEFAULT_HALO_COLOR = "#000000";
@@ -10,19 +10,15 @@ const DEFAULT_HALO_COLOR = "#000000";
 /**
  * Persistent drawn paths on the globe.
  * GMs activate draw mode via the scene controls toolbar, click to place points,
- * and finish by clicking the button again, pressing Escape/Enter, or double-clicking.
+ * and finish by clicking the button again, pressing Enter, or double-clicking. The
+ * path is saved from the window that opens then, so that it can be hidden from
+ * players before they receive it.
  * Right-click a path to edit or delete it.
  */
 export class PathMarker extends Marker {
     constructor(mapMarkers) {
         super(mapMarkers);
         this.isDrawingMode = false;
-        this._escHandler = (e) => {
-            if (!this.isDrawingMode || e.target?.closest?.("input, textarea, select, [contenteditable], dialog")) return;
-            if (e.key === "Escape") this._cancelDrawing();
-            else if (e.key === "Enter") this.toggleDrawMode();
-        };
-        document.addEventListener("keydown", this._escHandler);
         this._createLayers();
     }
 
@@ -32,13 +28,13 @@ export class PathMarker extends Marker {
     }
 
     destroy() {
-        document.removeEventListener("keydown", this._escHandler);
         this._removeLayers();
         if (this.isDrawingMode) this.map?.dragPan?.enable();
         super.destroy();
     }
 
     // ── Source / Layer IDs ────────────────────────────────────────────
+    get kind() { return "paths"; }
     get pathSourceID() { return "path-source"; }
     get pathSource() { return this.map?.getSource(this.pathSourceID); }
     get pathLayerID() { return "path-layer"; }
@@ -71,6 +67,7 @@ export class PathMarker extends Marker {
             paint: {
                 "line-color": ["coalesce", ["get", "color"], DEFAULT_COLOR],
                 "line-width": 3,
+                "line-opacity": ["case", ["get", "hidden"], 0.5, 1],
                 "line-dasharray": dashArray
             }
         });
@@ -123,24 +120,27 @@ export class PathMarker extends Marker {
 
     // ── Live sync ─────────────────────────────────────────────────────
     addFoundryHooks() {
-        // Paths live in scene flags. When the GM finalizes/edits/deletes a path,
-        // setFlag fires `updateScene` on every client — reload so players see it
-        // without re-entering the scene. The draw preview is a separate source.
-        this.mapMarkers.addFoundryHook("updateScene", (scene, changes) => {
-            if (scene.id !== this.scene.id) return;
-            if (!foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.${FLAG_KEY}`)) return;
-            this.loadFromScene();
-        });
+        // Players see a change without re-entering the scene. The draw preview is a separate source.
+        this.store.watch(() => this.loadFromScene());
     }
 
     // ── Draw mode ─────────────────────────────────────────────────────
     toggleDrawMode() {
         if (!game.user.isGM) return;
+        if (!this.isDrawingMode) {
+            this.mapMarkers.drawing?.finishDrawing();
+            // The finished path waits in its window, which must be closed first.
+            const waiting = this.mapMarkers.dialogs.windows.get("path:new");
+            if (waiting) {
+                if (waiting.rendered) waiting.bringToFront();
+                return refreshControls();
+            }
+        }
         this.isDrawingMode = !this.isDrawingMode;
         this.mapMarkers.wiki.refreshHover();
         if (this.isDrawingMode) {
             this.currentPath = {
-                id: crypto.randomUUID(),
+                id: foundry.utils.randomID(),
                 label: null,
                 points: [],
                 totalDistance: 0,
@@ -156,16 +156,18 @@ export class PathMarker extends Marker {
             this._finalizePath();
             this.map.dragPan.enable();
         }
-        ui.controls.render();
+        refreshControls();
     }
 
-    _cancelDrawing() {
+    finishDrawing() { if (this.isDrawingMode) this.toggleDrawMode(); }
+
+    cancelDrawing() {
         this.currentPath = null;
         this.previewSource?.setData(this._emptyFC());
         this.isDrawingMode = false;
         this.mapMarkers.wiki.refreshHover();
         this.map.dragPan.enable();
-        ui.controls.render();
+        refreshControls();
     }
 
     consumesClicks() { return this.isDrawingMode; }
@@ -195,11 +197,12 @@ export class PathMarker extends Marker {
     }
 
     _finalizePath() {
-        if (this.currentPath?.points?.length >= 2) {
-            this.commitRecord(FLAG_KEY, this.currentPath.id, this.currentPath, "create");
-        }
+        const path = this.currentPath;
+        // The line stays without the piece that followed the mouse.
+        this._updatePreview();
         this.currentPath = null;
-        this.previewSource?.setData(this._emptyFC());
+        if (path?.points?.length >= 2) this.showCreateDialog(path);
+        else this.previewSource?.setData(this._emptyFC());
     }
 
     _updatePreview(mousePos = null) {
@@ -224,7 +227,7 @@ export class PathMarker extends Marker {
         const lineFeatures = this.paths.map(p => ({
             type: "Feature",
             geometry: { type: "LineString", coordinates: p.points },
-            properties: { id: p.id, color: p.color ?? DEFAULT_COLOR }
+            properties: { id: p.id, hidden: !!p.hidden, color: p.color ?? DEFAULT_COLOR }
         }));
         this.pathSource?.setData({ type: "FeatureCollection", features: lineFeatures });
 
@@ -232,17 +235,14 @@ export class PathMarker extends Marker {
             const mid = p.points[Math.floor(p.points.length / 2)];
             const showLabel = p.showLabel ?? true;
             const showDist = p.showDistance ?? true;
-            const parts = [
-                showLabel ? p.label : null,
-                showDist ? this._formatDistance(p.totalDistance) : null
-            ].filter(Boolean);
-            if (!parts.length) return null;
+            const label = labelLines(p, showLabel && p.label, showDist && this._formatDistance(p.totalDistance));
+            if (!label) return null;
             return {
                 type: "Feature",
                 geometry: { type: "Point", coordinates: mid },
                 properties: {
                     id: p.id,
-                    label: parts.join("\n"),
+                    label,
                     textColor: p.textColor ?? DEFAULT_TEXT_COLOR,
                     haloColor: p.haloColor ?? DEFAULT_HALO_COLOR
                 }
@@ -251,22 +251,14 @@ export class PathMarker extends Marker {
         this.labelSource?.setData({ type: "FeatureCollection", features: labelFeatures });
     }
 
-    // Paths are stored in kilometers. The setting changes only what is shown.
-    _formatDistance(km) {
-        const miles = game.settings.get(MODULE_ID, "distanceUnits") === "mi";
-        const [large, small, unit, part] = miles ? [km / 1.609344, km * 1000 / 0.3048, "mi", "ft"] : [km, km * 1000, "km", "m"];
-        const number = (value, digits) => value.toLocaleString(game.i18n.lang,
-            { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
-        return large < 1 ? game.i18n.format("ATLAS.distance." + part, { distance: number(small, 0) })
-            : game.i18n.format("ATLAS.distance." + unit, { distance: number(large, 1) });
-    }
+    _formatDistance(km) { return formatDistance(km); }
 
     // Draws the labels and an open list again.
     refreshDistances() { this.loadFromScene(); }
 
     // ── Persistence ───────────────────────────────────────────────────
     loadFromScene() {
-        this.paths = foundry.utils.deepClone(this.scene.getFlag(MODULE_ID, FLAG_KEY) ?? []);
+        this.paths = this.store.read();
         const manager = this.mapMarkers.dialogs.windows.get("manager:paths");
         if (manager?.rendered) manager.element.querySelector(".globe-manager").innerHTML = this._managerContent();
         this._refreshPaths();
@@ -280,7 +272,26 @@ export class PathMarker extends Marker {
         }
     }
 
-    // ── Edit dialog ───────────────────────────────────────────────────
+    // ── Editor ────────────────────────────────────────────────────────
+    showCreateDialog(path) {
+        this.mapMarkers.dialogs.open("path:new", {
+            title: game.i18n.localize("ATLAS.dialog.newPath.title"),
+            content: this._buildEditForm(path),
+            buttons: {
+                cancel: { label: game.i18n.localize("ATLAS.dialog.editPath.cancel") },
+                ok: {
+                    label: game.i18n.localize("ATLAS.dialog.newMarker.create"),
+                    callback: async (html) => {
+                        const record = { ...path, ...this._readForm(html) };
+                        return (!record.hidden || await canHide(this.mapMarkers)) && this.store.create(record);
+                    }
+                }
+            },
+            default: "ok",
+            close: () => { if (this.mapMarkers) this.previewSource?.setData(this._emptyFC()); }
+        });
+    }
+
     showEditDialog(id) {
         const path = this.paths.find(p => p.id === id);
         if (!path) return;
@@ -300,7 +311,8 @@ export class PathMarker extends Marker {
                     label: game.i18n.localize("ATLAS.dialog.editPath.save"),
                     callback: async (html) => {
                         const patch = changedFields(initial, this._readForm(html));
-                        if (Object.keys(patch).length) await this.commitRecord(FLAG_KEY, id, patch);
+                        if (!Object.keys(patch).length) return;
+                        return (!patch.hidden || await canHide(this.mapMarkers)) && this.store.update(id, patch);
                     }
                 }
             },
@@ -316,7 +328,8 @@ export class PathMarker extends Marker {
             textColor: html.find('[name="textColor"]').val() || DEFAULT_TEXT_COLOR,
             haloColor: html.find('[name="haloColor"]').val() || DEFAULT_HALO_COLOR,
             showLabel: html.find('[name="showLabel"]').prop("checked"),
-            showDistance: html.find('[name="showDistance"]').prop("checked")
+            showDistance: html.find('[name="showDistance"]').prop("checked"),
+            hidden: html.find('[name="hidden"]').prop("checked")
         };
     }
 
@@ -356,6 +369,7 @@ export class PathMarker extends Marker {
                     <input name="showDistance" type="checkbox" ${showDistance ? "checked" : ""} />
                     <label>${game.i18n.localize("ATLAS.dialog.editPath.showDistance")}</label>
                 </div>
+                ${hideFieldHtml(path.hidden, "hint")}
             </div>
         `;
     }
@@ -367,14 +381,15 @@ export class PathMarker extends Marker {
             const ok = await confirmDelete(this.mapMarkers.dialogs, `path:${id}`, path.label || game.i18n.localize("ATLAS.manager.unnamedPath"));
             if (!ok) return false;
         }
-        return this.commitRecord(FLAG_KEY, id, null, "delete");
+        return this.store.delete(id);
     }
 
     // ── Manager dialog ────────────────────────────────────────────────
     _managerContent() {
+        const missing = lockedNoteHtml(this.lockedCount);
         const rowsHtml = this.paths.length
             ? this.paths.map(p => this._renderManagerRow(p)).join("")
-            : `<p class="globe-manager-empty">${game.i18n.localize("ATLAS.manager.noPaths")}</p>`;
+            : missing ? "" : `<p class="globe-manager-empty">${game.i18n.localize("ATLAS.manager.noPaths")}</p>`;
         const tableHtml = this.paths.length ? `
             <table class="globe-manager-table">
                 <thead>
@@ -388,7 +403,7 @@ export class PathMarker extends Marker {
                 <tbody>${rowsHtml}</tbody>
             </table>
         ` : rowsHtml;
-        return tableHtml;
+        return missing + tableHtml;
     }
 
     showManager() {
@@ -396,7 +411,7 @@ export class PathMarker extends Marker {
         this.mapMarkers.dialogs.open("manager:paths", {
             title: game.i18n.localize("ATLAS.manager.pathsTitle"),
             content,
-            buttons: { close: { label: game.i18n.localize("ATLAS.manager.close") } },
+            buttons: { key: keyButton(this.mapMarkers), close: { label: game.i18n.localize("ATLAS.manager.close") } },
             default: "close",
             width: 560,
             render: (html, dlg) => this._wireManagerActions(html, dlg)
@@ -412,11 +427,12 @@ export class PathMarker extends Marker {
         const pts = p.points.length;
         return `
             <tr data-id="${escapeHtml(p.id)}">
-                <td>${swatch} ${name}</td>
+                <td>${swatch} ${name}${hiddenIconHtml(p)}</td>
                 <td class="coords">${dist}</td>
                 <td class="coords">${pts}</td>
                 <td class="actions">
                     <button type="button" data-atlas-action="pan-to" title="${game.i18n.localize("ATLAS.manager.panTo")}"><i class="fa-solid fa-crosshairs"></i></button>
+                    ${hideButtonHtml(p)}
                     <button type="button" data-atlas-action="edit" title="${game.i18n.localize("ATLAS.contextMenu.edit")}"><i class="fa-solid fa-pen"></i></button>
                     <button type="button" data-atlas-action="delete" title="${game.i18n.localize("ATLAS.contextMenu.delete")}" class="danger"><i class="fa-solid fa-trash"></i></button>
                 </td>
@@ -437,20 +453,26 @@ export class PathMarker extends Marker {
             const action = btn.dataset.atlasAction;
             if (action === "pan-to") {
                 const mid = path.points[Math.floor(path.points.length / 2)] ?? path.points[0];
-                if (mid) this.panBeside(dlg, mid);
+                if (!this.shown) await this.setShown(true);
+                if (mid && this.mapMarkers) this.panBeside(dlg, mid);
+            } else if (action === "toggle-hidden") {
+                if (path.hidden || await canHide(this.mapMarkers)) await this.store.update(id, { hidden: !path.hidden });
             } else if (action === "edit") {
                 this.showEditDialog(id);
             } else if (action === "delete") {
                 const removed = await this.deletePath(id);
                 if (removed) row.remove();
                 if (!this.paths.length) {
-                    $html.find(".globe-manager").html(`<p class="globe-manager-empty">${game.i18n.localize("ATLAS.manager.noPaths")}</p>`);
+                    $html.find(".globe-manager").html(this._managerContent());
                 }
             }
         });
     }
 
     // ── Event handlers ────────────────────────────────────────────────
+    /** The name of a hidden path is no place for a ping: players would see where the path is. */
+    blocksPing({ id }) { return !!this.paths.find(path => path.id === id)?.hidden; }
+
     onMouseMove(event, _markerFeatures) {
         if (!this.isDrawingMode || !this.currentPath?.points?.length) return;
         const { lng, lat } = this.map.unproject(event.point);
@@ -458,9 +480,6 @@ export class PathMarker extends Marker {
     }
 
     onContextMenu(event, features) {
-        // RMB during draw mode cancels drawing (UX shortcut equivalent to Escape)
-        if (this.isDrawingMode) { this._cancelDrawing(); return true; }
-
         const hitFeature = (features[this.pathHitLayerID] ?? [])[0]
             ?? (features[this.pathLayerID] ?? [])[0];
         if (!hitFeature || !game.user.isGM) return false;
