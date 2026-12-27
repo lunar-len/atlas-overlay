@@ -9,10 +9,10 @@ import { articleUrl, canOpenWiki } from "../scripts/markers/wiki.js";
 import * as markerModule from "../scripts/markers/marker.js";
 import { openJournal, journalFieldHtml } from "../scripts/utils.js";
 import { Localization } from "./i18n.js";
+import { clone, testScene } from "./scene.js";
 
 let access = "trusted";
 const warnings = [];
-const clone = data => JSON.parse(JSON.stringify(data));
 // Like a Collection of Foundry, it iterates over the documents, not over pairs.
 function journals(...entries) {
     const map = new Map(entries.map(entry => [entry.id, entry]));
@@ -212,11 +212,9 @@ test("closing the scene cancels outstanding confirmations", async () => {
 
 function fixture(Type) {
     game.user = { role: 4, isGM: true };
-    const scene = {
-        rows: [{ id: "1", label: "Old", color: "#112233", lng: 1, lat: 1, points: [[1, 2], [3, 4]], totalDistance: 314 }],
-        getFlag() { return this.rows; },
-        async setFlag(_mod, _key, rows) { await Promise.resolve(); this.rows = clone(rows); }
-    };
+    const key = Type === Path ? "paths" : "custom-markers";
+    const flags = { [key]: [{ id: "1", label: "Old", color: "#112233", lng: 1, lat: 1, points: [[1, 2], [3, 4]], totalDistance: 314 }] };
+    const scene = Object.defineProperty(testScene(flags), "rows", { get: () => flags[key] });
     const dialogs = new SceneDialogs();
     const marker = Object.assign(Object.create(Type.prototype), {
         mapMarkers: { dialogs, scene }, dragging: {}, _refreshFeatures() {}, _refreshPaths() {},
@@ -252,12 +250,11 @@ for (const [Type, key] of [[Path, "path"], [Custom, "marker"]]) {
 
 test("queued updates preserve nearby edits, deletion wins over stale editors", async () => {
     const { marker, scene } = fixture(Path);
-    await Promise.all([marker.commitRecord("paths", "1", { label: "New" }),
-        marker.commitRecord("paths", "1", { color: "#123456" })]);
+    await Promise.all([marker.store.update("1", { label: "New" }), marker.store.update("1", { color: "#123456" })]);
     assert.equal(scene.rows[0].label, "New");
     assert.equal(scene.rows[0].color, "#123456");
-    await marker.commitRecord("paths", "1", null, "delete");
-    assert.equal(await marker.commitRecord("paths", "1", { label: "Stale" }), false);
+    await marker.store.delete("1");
+    assert.equal(await marker.store.update("1", { label: "Stale" }), false);
     assert.equal(warnings.at(-1), "ATLAS.notification.removed");
     assert.deepEqual(scene.rows, []);
 });
@@ -416,7 +413,7 @@ test("changing the name display mode or actor ownership updates the token label 
 
 test("create, drag and delete preserve other synchronized marker changes", async () => {
     const { marker, scene } = fixture(Custom);
-    await marker.commitRecord("custom-markers", "2", { id: "2", lng: 1, lat: 1 }, "create");
+    await marker.store.create({ id: "2", lng: 1, lat: 1 });
     await marker.loadFromScene();
     marker.dragging = { id: "2", active: true, position: { lng: 30, lat: 60 } };
     scene.rows[1].label = "Updated elsewhere";
@@ -424,7 +421,7 @@ test("create, drag and delete preserve other synchronized marker changes", async
     const canvas = { style: {} };
     marker.mapMarkers.map = { dragPan: { enable() {} }, getCanvas: () => canvas };
     marker.onRelease();
-    await marker._write;
+    await marker.store._last;
     assert.deepEqual(scene.rows[1], { id: "2", lng: 30, lat: 60, label: "Updated elsewhere" });
     await marker.deleteMarker("2", { confirm: false });
     assert.equal(scene.rows.length, 1);
@@ -641,8 +638,7 @@ test("markers, paths, pins and tokens disappear when the planet is small and ret
     // The map's own layers and the shape being drawn stay.
     for (const id of new Wiki({ map }).layerIDs) layers.set(id, { id, visibility: "visible" });
     const kept = id => /^(location|symbol)|(path|region)-preview/.test(id);
-    const scene = { id: "s", padding: 0, width: 4000, height: 2000, grid: { sizeX: 0 }, rows: [], tokens: [], notes: [],
-        getFlag() { return this.rows; }, async setFlag(_mod, _key, rows) { this.rows = rows; } };
+    const scene = testScene({}, { padding: 0, width: 4000, height: 2000, grid: { sizeX: 0 }, tokens: [], notes: [] });
     const look = (zoom, lat = 32) => {
         Object.assign(view, { zoom, lat });
         for (const fn of on.move) fn();
@@ -697,13 +693,13 @@ test("markers, paths, pins and tokens disappear when the planet is small and ret
         look(1);
         custom.panBeside(dialog, [10, 76]);
         assert.deepEqual(flight, { center: [10, 76], duration: 800, zoom: 3 });
-        await custom.commitRecord("custom-markers", "1", { id: "1", label: "A" }, "create");
+        await custom.store.create({ id: "1", label: "A" });
         assert.deepEqual(infos, ["ATLAS.notification.zoomIn"]);
-        await custom.commitRecord("custom-markers", "1", { label: "B" });
+        await custom.store.update("1", { label: "B" });
         look(3);
         custom.panBeside(dialog, [10, 76]);
         assert.deepEqual(flight, { center: [10, 76], duration: 800 });
-        await custom.commitRecord("custom-markers", "2", { id: "2", label: "C" }, "create");
+        await custom.store.create({ id: "2", label: "C" });
         assert.equal(infos.length, 1);
     } finally {
         markers?.destroy();
@@ -779,7 +775,7 @@ test("path lengths are shown in kilometers or miles without changing the saved p
     const manager = { rendered: true, element: { querySelector: () => manager }, innerHTML: "" };
     const path = Object.assign(Object.create(Path.prototype), { mapMarkers: {
         map: { getSource: id => ({ setData: data => { if (id === "path-label-source") labels.push(data.features[0].properties.label); } }) },
-        scene: { getFlag: () => saved }, dialogs: { windows: new Map([["manager:paths", manager]]) } } });
+        scene: testScene({ paths: saved }), dialogs: { windows: new Map([["manager:paths", manager]]) } } });
     try {
         use("en", "km");
         assert.deepEqual([0, 0.4567, 1, 1234.56].map(km => path._formatDistance(km)), ["0 m", "457 m", "1.0 km", "1234.6 km"]);
@@ -858,7 +854,7 @@ test("starting and leaving path drawing rebuilds the toolbar", () => {
     const calls = [], info = ui.notifications.info;
     ui.controls = { render: options => calls.push(options) };
     ui.notifications.info = () => {};
-    const path = Object.assign(Object.create(Path.prototype), { mapMarkers: { wiki: { refreshHover() {} },
+    const path = Object.assign(Object.create(Path.prototype), { mapMarkers: { wiki: { refreshHover() {} }, dialogs: new SceneDialogs(),
         map: { dragPan: { enable() {}, disable() {} }, getSource() {} } } });
     try {
         path.toggleDrawMode();
@@ -876,7 +872,7 @@ test("only one object is drawn at a time, and the keys and the right button end 
     const region = drawer("region"), path = Object.assign(Object.create(Path.prototype), { mapMarkers: mm, isDrawingMode: false });
     const info = ui.notifications.info;
     game.user = { role: 4, isGM: true };
-    Object.assign(mm, { markers: [path, region], wiki: { refreshHover() {} }, _featuresAt: () => ({}),
+    Object.assign(mm, { markers: [path, region], wiki: { refreshHover() {} }, dialogs: new SceneDialogs(), _featuresAt: () => ({}),
         map: { dragPan: { enable() {}, disable() {} }, getSource() {} } });
     ui.controls = { render() {} };
     ui.notifications.info = () => {};

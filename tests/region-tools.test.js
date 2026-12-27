@@ -1,166 +1,11 @@
-// The tools, windows and menu of regions, with the toolbar as scripts/module.js builds it.
+// The tools, windows and menu of regions.
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { TestElement, testDocument } from "./dom.js";
-import { Localization } from "./i18n.js";
+import { format, lang, notices, open, opened, pings, settings, settle, tools } from "./page.js";
+import { REGION_DEFAULTS } from "../scripts/markers/region.js";
+import { canHide } from "../scripts/hiding.js";
+import { vault } from "../scripts/secrets.js";
 
-const ID = "atlas-overlay";
-const lang = JSON.parse(readFileSync(new URL("../languages/en.json", import.meta.url)));
-const clone = data => JSON.parse(JSON.stringify(data));
-const settle = () => new Promise(resolve => setImmediate(resolve));
-const format = (key, data = {}) => (lang[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => data[name]);
-const settings = {}, notices = [], opened = [], hooks = {};
-let tools = {}, ids = 0;
-
-globalThis.document = testDocument();
-globalThis.window = { devicePixelRatio: 1, innerWidth: 1000, innerHeight: 800 };
-globalThis.canvas = { scene: { getFlag: () => true } };
-globalThis.requestAnimationFrame = () => 1;
-globalThis.cancelAnimationFrame = () => {};
-globalThis.Hooks = { on: (name, fn) => { hooks[name] = fn; }, once() {} };
-globalThis.ui = {
-    notifications: { info: text => notices.push(text), warn: text => notices.push(text), error: text => notices.push(text) },
-    // Like Foundry 14: only a reset builds the tools again.
-    controls: { render({ reset } = {}) {
-        if (!reset) return;
-        const controls = {};
-        hooks.getSceneControlButtons(controls);
-        ({ tools } = controls["globe-map"]);
-    } }
-};
-class ForcedDeletion {}
-class Dialog extends EventTarget {
-    constructor(options) { super(); Object.assign(this, { options, front: 0 }); }
-    async render() {
-        await Promise.resolve();
-        this.element = new TestElement("dialog");
-        this.element.innerHTML = this.options.content;
-        this.rendered = true;
-        this.dispatchEvent(new Event("render"));
-    }
-    close() { this.rendered = false; this.dispatchEvent(new Event("close")); }
-    bringToFront() { this.front++; }
-
-    // What the user does.
-    type(name, value) {
-        const field = this.element.querySelector(`[name="${name}"]`);
-        if (typeof value === "boolean") field.checked = value; else field.value = value;
-        for (const type of ["input", "change"]) for (const target of [field, this.element]) target.dispatchEvent(new Event(type));
-    }
-    async press(action) {
-        await this.options.buttons.find(button => button.action === action).callback({}, { form: this.element });
-        if (this.options.form.closeOnSubmit) this.close();
-    }
-    async pressRow(id, action) {
-        const button = this.element.querySelectorAll("tr[data-id]").find(row => row.dataset.id === id)
-            .querySelector(`[data-atlas-action="${action}"]`);
-        this.element.delegated({ preventDefault() {}, currentTarget: button });
-        await settle();
-    }
-}
-// The few parts of jQuery that the windows use.
-globalThis.$ = nodes => new Query([nodes].flat());
-class Query {
-    jquery = true;
-    constructor(nodes) { this.nodes = nodes; }
-    get length() { return this.nodes.length; }
-    find(selector) { return new Query(this.nodes.flatMap(node => node.querySelectorAll(selector))); }
-    each(fn) { this.nodes.forEach((node, i) => fn(i, node)); }
-    prop(name) { return !!this.nodes[0]?.[name]; }
-    val(value) { return value === undefined ? this.nodes[0]?.value : this.each((_, node) => { node.value = value; }); }
-    on(types, selector, fn) {
-        if (fn) return this.each((_, node) => { node.delegated = fn; });
-        this.each((_, node) => types.split(" ").forEach(type => node.addEventListener(type, selector)));
-    }
-}
-globalThis.foundry = { applications: { api: { DialogV2: Dialog } }, data: { operators: { ForcedDeletion } }, utils: {
-    deepClone: clone, debounce: fn => fn, randomID: () => "id" + ids++,
-    hasProperty: (object, path) => path.split(".").reduce((value, key) => value?.[key], object) !== undefined
-} };
-const entry = (id, readable = true) => [id, { id, name: id, testUserPermission: () => readable, sheet: { render: () => opened.push(id) } }];
-const journal = new Map([entry("public"), entry("secret", false)]);
-globalThis.game = {
-    user: { isGM: true }, modules: new Map([[ID, {}]]), i18n: new Localization(lang),
-    journal: Object.assign(journal, { [Symbol.iterator]: () => journal.values() }),
-    settings: { get: (_id, key) => settings[key], async set(_id, key, value) { settings[key] = value; } }
-};
-await import("../scripts/module.js");
-const { MapMarkers } = await import("../scripts/markers-on-globe.js");
-const { SceneDialogs } = await import("../scripts/dialogs.js");
-const { Custom, Path, Ping, Region, RegionTools } = await import("../scripts/markers/index.js");
-const { vault } = await import("../scripts/secrets.js");
-const { REGION_DEFAULTS } = await import("../scripts/markers/region.js");
-
-function merge(target, changes) {
-    for (const [key, value] of Object.entries(changes)) {
-        if (value instanceof ForcedDeletion) delete target[key];
-        else if (value?.constructor === Object) merge(target[key] ??= {}, value);
-        else target[key] = clone(value);
-    }
-}
-
-// Like MapLibre: only a Point or an array is a place. Anything else is the whole screen.
-class Point { constructor(x, y) { Object.assign(this, { x, y }); } }
-const isPlace = place => place instanceof Point || Array.isArray(place);
-
-// An open map on which one degree is ten pixels.
-function open({ regions = {}, isGM = true, units = "km" } = {}) {
-    Object.assign(settings, { showRegions: true, distanceUnits: units });
-    game.user = { isGM };
-    for (const list of [notices, opened]) list.length = 0;
-    const flags = { regions: clone(regions), paths: [], "custom-markers": [] }, watchers = [], listeners = {};
-    const scene = { id: "s", writes: [], width: 3600, height: 1800, padding: 0, grid: { sizeX: 0 }, getFlag: (_id, key) => flags[key], async update(changes) {
-        scene.writes.push(changes.flags[ID].regions);
-        await Promise.resolve();
-        merge({ flags: { [ID]: flags } }, changes);
-        for (const fn of watchers) fn(scene, changes);
-    } };
-    const layers = new Set(), sources = {}, canvas = Object.assign(new EventTarget(), { style: {} });
-    const map = {
-        flights: [], getCanvas: () => canvas, dragPan: { enable() { this.off = false; }, disable() { this.off = true; } },
-        getStyle: () => ({ layers: [] }), addLayer: ({ id }) => layers.add(id), getLayer: id => layers.has(id),
-        addSource: (id, { data }) => { sources[id] = { data, setData(next) { this.data = next; } }; }, getSource: id => sources[id],
-        project: ([lng, lat]) => ({ x: lng * 10, y: lat * 10 }),
-        unproject: place => { const { x, y } = Array.isArray(place) ? new Point(...place) : place; return { lng: x / 10, lat: y / 10 }; },
-        on: (type, fn) => { (listeners[type] ??= []).push(fn); }, queryRenderedFeatures: (place, { layers }) => (isPlace(place) ? hits : [...hits, ...elsewhere]).filter(hit => layers.includes(hit.layer.id)),
-        getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, right: 1000, top: 0, bottom: 800 }) }),
-        getZoom: () => 6, flyTo: flight => map.flights.push(flight)
-    };
-    const mm = Object.assign(Object.create(MapMarkers.prototype), {
-        map, scene, isFar: false, is2D: true, dialogs: new SceneDialogs(), wiki: { refreshHover() {}, handleClick: () => false },
-        addFoundryHook: (_name, fn) => watchers.push(fn)
-    });
-    mm.regions = new Region(mm);
-    mm.regionTools = new RegionTools(mm);
-    // The other markers draw nothing here. Only their place in the list counts.
-    const other = Type => Object.assign(Object.create(Type.prototype), { mapMarkers: mm, data: [], paths: [], dragging: {}, isDrawingMode: false, _refreshPaths() {}, _clearDraw() {} });
-    mm.markers = [mm.regions, other(Path), mm.regionTools, other(Custom)];
-    mm.regions.addFoundryHooks();
-    mm.regions.loadFromScene();
-    mm.regionTools.addMapListeners();
-    game.modules.get(ID).mapMarkers = mm;
-    ui.controls.render({ reset: true });
-
-    let hits = [], elsewhere = [];
-    const feature = ([layer, id]) => ({ layer: { id: layer }, properties: { id, part: layer.split("-")[1] } });
-    const at = (x, y) => ({ point: new Point(x, y), originalEvent: { clientX: x, clientY: y, preventDefault() {} }, preventDefault() { this.defaultPrevented = true; } });
-    const move = (x, y) => { mm._pendingMove = at(x, y); mm._flushMove(); };
-    const click = (x, y) => { move(x, y); mm._onMapClick(at(x, y)); };
-    return {
-        flags, scene, map, mm, move, click,
-        saved: () => Object.values(flags.regions),
-        under: (...found) => { hits = found.map(feature); },
-        elsewhere: (...found) => { elsewhere = found.map(feature); },
-        tool: name => tools[name].onChange({}, !tools[name].active),
-        doubleClick: (x, y) => { click(x, y); click(x, y); const event = at(x, y); for (const fn of listeners.dblclick) fn(event); return !!event.defaultPrevented; },
-        rightClick: (x, y) => mm._onContextMenu(at(x, y)),
-        key: name => mm._onKeyDown({ key: name, stopPropagation() {} }),
-        async window(key) { await settle(); return mm.dialogs.windows.get(key) ?? null; },
-        menu: () => document.querySelectorAll("#globe-context-menu").flatMap(menu => menu.children),
-        preview: part => sources["region-preview-source"].data.features.filter(({ properties }) => !part || properties.part === part)
-    };
-}
 const circle = { ...REGION_DEFAULTS, shape: "circle", lng: 10, lat: 50, radius: 100 };
 const square = { ...REGION_DEFAULTS, shape: "polygon", points: [[0, 0], [10, 0], [10, 10], [0, 10]] };
 const FILL = "region-fill-layer", LABEL = "region-label-layer";
@@ -258,14 +103,11 @@ test("the toolbar follows the drawing, and only one thing is drawn", () => {
     assert.ok(!pressed().includes("draw-circle"));
 });
 
-test("players can only turn the regions off for themselves", async () => {
+test("players have no drawing tools", async () => {
     const page = open({ isGM: false, regions: { a: circle } });
-    assert.deepEqual(Object.keys(tools), ["toggle-projection", "toggle-regions"]);
-    assert.equal(tools["toggle-regions"].active, true);
-    page.tool("toggle-regions");
-    assert.equal(settings.showRegions, false);
-    assert.deepEqual(page.scene.writes, []);
+    assert.deepEqual(Object.keys(tools), ["toggle-projection", "visibility"]);
     page.mm.regionTools.toggleDrawing("circle");
+    page.mm.path.toggleDrawMode();
     assert.equal(page.mm.isDrawing, false);
 });
 
@@ -284,7 +126,7 @@ test("the region editor sends only what was changed", async () => {
     // Meanwhile another GM paints the region.
     await page.mm.regions.update("a", { color: "#abcdef" });
     await window.press("ok");
-    assert.deepEqual(page.scene.writes.at(-1), { a: { fillOpacity: 0.4, radius: 16.09344 } });
+    assert.deepEqual(page.scene.writes.at(-1), { regions: { a: { fillOpacity: 0.4, radius: 16.09344 } } });
     assert.deepEqual(page.flags.regions.a, { ...circle, label: "Old", journalId: "gone", color: "#abcdef", fillOpacity: 0.4, radius: 16.09344 });
 
     // Nonsense in a number field changes nothing.
@@ -354,7 +196,6 @@ test("a right click in a region offers to edit it or to create a marker", async 
 test("a marker inside a region keeps its own menu", () => {
     const page = open({ regions: { a: circle } }), { custom } = page.mm, layer = custom.layerIDs[0];
     custom.data = [{ id: "m" }];
-    page.map.addLayer({ id: layer });
     page.under([layer, "m"], [FILL, "a"]);
     page.rightClick(70, 80);
     assert.deepEqual(page.menu().map(item => item.textContent), ["Edit", "Delete"]);
@@ -384,23 +225,11 @@ test("a double-click on the name of a region opens its journal", () => {
 
 test("a long press pings, but not on a marker or on a name that can be dragged or is hidden", t => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
-    Math.clamp ??= (x, min, max) => Math.max(min, Math.min(max, x));
-    const pings = [];
-    canvas.ping = place => pings.push(place);
-    const press = ({ map }) => {
-        pings.length = 0;
-        const event = type => Object.assign(new Event(type), { button: 0, pointerType: "mouse", offsetX: 70, offsetY: 80, clientX: 70, clientY: 80 });
-        map.getCanvas().dispatchEvent(event("pointerdown"));
-        t.mock.timers.tick(600);
-        map.getCanvas().dispatchEvent(event("pointerup"));
-        return pings.length;
-    };
+    const press = page => page.longPress(t.mock.timers);
     const regions = { a: circle, locked: { ...circle, locked: true }, secret: { ...circle, locked: true } };
     for (const isGM of [true, false]) {
-        const page = open({ isGM, regions }), layer = page.mm.custom.layerIDs[0], ping = new Ping(page.mm);
-        page.map.addLayer({ id: layer });
+        const page = open({ isGM, regions }), layer = page.mm.custom.layerIDs[0];
         page.mm.regions.get("secret").hidden = true;
-        ping.addMapListeners();
         // A marker or a name somewhere else on the screen does not matter.
         page.elsewhere([layer, "m"], [LABEL, "a"], [LABEL, "secret"]);
         assert.equal(press(page), 1);
@@ -411,7 +240,6 @@ test("a long press pings, but not on a marker or on a name that can be dragged o
             page.under(hit);
             assert.equal(press(page), expected, `${isGM} ${hit}`);
         }
-        ping.destroy();
     }
 });
 
@@ -478,7 +306,7 @@ test("a region is hidden and shown in its window and in the list", async () => {
     const page = open({ regions: { a: { ...circle, label: "Secret" } } }), calls = withKeys(page);
     page.mm.regionTools.showEditDialog("a");
     const editor = await page.window("region:a");
-    assert.equal(editor.element.querySelector('[name="hidden"]').checked, undefined);
+    assert.equal(editor.element.querySelector('[name="hidden"]').checked, false);
     editor.type("hidden", true);
     await editor.press("ok");
     assert.deepEqual(calls.splice(0), [["update", "a", { hidden: true }]]);
@@ -515,11 +343,11 @@ test("before the first hidden region of a copied scene the GM chooses a key", as
     window.type("hidden", true);
     for (const answer of ["cancel", "create", "create"]) {
         page.offline = !page.offline && answer === "create";
-        const saving = window.press("ok"), choice = await page.window("regions:key:first");
+        const saving = window.press("ok"), choice = await page.window("key:first");
         assert.match(choice.element.textContent, /not the key that opens them/);
         assert.ok(!calls.some(([name]) => name === "create"));
         // The list can ask for the same thing meanwhile. One question is enough.
-        assert.equal(await page.mm.regionTools._canHide(), false);
+        assert.equal(await canHide(page.mm), false);
         await choice.press(answer);
         if (page.offline) {
             // The question stays open. The GM can still add a key.
@@ -548,7 +376,7 @@ test("the key is copied, and only a real key is accepted", async () => {
     assert.match(list.element.textContent, /without a key: 3/);
     await list.press("key");
     assert.equal(list.rendered, true);
-    let window = await page.window("regions:key");
+    let window = await page.window("key");
     window.element.delegated({ preventDefault() {} });
     await settle();
     assert.deepEqual(copied, ["key1"]);
@@ -557,17 +385,17 @@ test("the key is copied, and only a real key is accepted", async () => {
     for (const text of ["", "nonsense"]) {
         window.type("key", text);
         await window.press("ok");
-        assert.equal(notices.pop(), lang["ATLAS.dialog.regionKey.invalid"]);
+        assert.equal(notices.pop(), lang["ATLAS.dialog.key.invalid"]);
         assert.equal(window.rendered, true);
     }
     // The key of a third world is kept, but the GM hears that it does not help here.
     window.type("key", "key3");
     await window.press("ok");
-    assert.equal(notices.pop(), format("ATLAS.dialog.regionKey.still", { count: 3 }));
+    assert.equal(notices.pop(), format("ATLAS.dialog.key.still", { count: 3 }));
     await list.press("key");
-    window = await page.window("regions:key");
+    window = await page.window("key");
     window.type("key", " key2 ");
     await window.press("ok");
     assert.equal(window.rendered, false);
-    assert.equal(notices.pop(), lang["ATLAS.dialog.regionKey.added"]);
+    assert.equal(notices.pop(), lang["ATLAS.dialog.key.added"]);
 });

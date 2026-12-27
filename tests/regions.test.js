@@ -6,8 +6,8 @@ import { REGION_DEFAULTS } from "../scripts/markers/region.js";
 import { Vault, vault } from "../scripts/secrets.js";
 import { MAX_RADIUS, distanceKm, moveShape, openLine, regionGeometry } from "../scripts/regions/geometry.js";
 import { Localization } from "./i18n.js";
+import { ForcedDeletion, clone, hasProperty, testScene } from "./scene.js";
 
-const clone = data => JSON.parse(JSON.stringify(data));
 const settings = { showRegions: true, browserKeys: {} }, scenes = [];
 // Another GM comes first when Foundry has to choose one, but is somewhere else.
 const boss = { isGM: true, active: true, viewedScene: "elsewhere", isSelf: false }, me = { isGM: true, active: true, viewedScene: "s", isSelf: true };
@@ -18,7 +18,6 @@ globalThis.game = {
 };
 const warnings = [];
 globalThis.ui = { notifications: { warn: key => warnings.push(key), info() {}, error() {} } };
-class ForcedDeletion {}
 let ids = 0;
 // The world folder on the server. `fail` names a step that goes wrong.
 const disk = { files: new Map(), exists: false, private: false, leaked: false, fail: null };
@@ -44,28 +43,13 @@ const FilePicker = {
 };
 globalThis.fetch = async path => ({ ok: disk.files.has(path), json: async () => JSON.parse(disk.files.get(path)) });
 globalThis.foundry = { data: { operators: { ForcedDeletion } }, applications: { apps: { FilePicker: { implementation: FilePicker } } }, utils: {
-    deepClone: clone, randomID: () => "id" + ids++, getRoute: path => path,
-    hasProperty: (object, path) => path.split(".").reduce((value, key) => value?.[key], object) !== undefined
+    deepClone: clone, randomID: () => "id" + ids++, getRoute: path => path, hasProperty
 } };
-// Foundry merges nested objects and replaces everything else, arrays too.
-function merge(target, changes) {
-    for (const [key, value] of Object.entries(changes)) {
-        if (value instanceof ForcedDeletion) delete target[key];
-        else if (value?.constructor === Object) merge(target[key] ??= {}, value);
-        else target[key] = clone(value);
-    }
-}
 
 // A scene that tells every open map about a change, as Foundry does.
 function world(regions, hiddenRegions) {
     const hooks = [], flags = { "custom-markers": [{ id: "m" }], paths: [{ id: "p" }], ...regions && { regions }, ...hiddenRegions && { hiddenRegions } };
-    const scene = { id: "s", writes: [], getFlag: (_id, key) => flags[key], async update(changes) {
-        scene.writes.push(changes);
-        await Promise.resolve();
-        if (scene.offline) throw Error("offline");
-        merge({ flags: { "atlas-overlay": flags } }, changes);
-        for (const fn of hooks) fn(scene, changes);
-    } };
+    const scene = testScene(flags, { watchers: hooks });
     scenes.splice(0, 1, scene);
     const client = () => {
         const layers = new Map([["ocean", { id: "ocean", type: "fill", source: "golarion" }], ["names", { id: "names", type: "symbol", source: "golarion" }]]);
@@ -77,7 +61,7 @@ function world(regions, hiddenRegions) {
             addSource: (id, { data }) => { sources[id] = { data, setData(next) { this.data = next; } }; }, getSource: id => sources[id],
             setLayoutProperty: (id, key, value) => { layers.get(id).layout[key] = value; }, unproject: ({ x, y }) => ({ lng: x, lat: y })
         };
-        const mapMarkers = Object.assign(Object.create(MapMarkers.prototype), { map, scene, isFar: false, addFoundryHook: (_name, fn) => hooks.push(fn) });
+        const mapMarkers = Object.assign(Object.create(MapMarkers.prototype), { map, scene, isFar: false, dialogs: { windows: new Map() }, addFoundryHook: (_name, fn) => hooks.push(fn) });
         mapMarkers.markers = [mapMarkers.regions = new Region(mapMarkers)];
         mapMarkers.regions.addFoundryHooks();
         mapMarkers.regions.loadFromScene();
@@ -133,7 +117,7 @@ test("regions are created, changed and deleted for every client, other data stay
 
     // Two GMs change one region at once, and each sends only what changed.
     await Promise.all([gm.regions.update(id, { radius: 150 }), other.regions.update(id, { color: "#112233" })]);
-    assert.deepEqual(scene.writes.at(-1), { flags: { "atlas-overlay": { regions: { [id]: { color: "#112233" } } } } });
+    assert.deepEqual(scene.writes.at(-1), { regions: { [id]: { color: "#112233" } } });
     assert.deepEqual(player.regions.get(id), { ...REGION_DEFAULTS, ...circle, label: "Shadow Court", radius: 150, color: "#112233", id });
 
     assert.equal(await gm.regions.delete(id), true);
@@ -237,7 +221,7 @@ test("a hidden region is unreadable for players and complete for the GM", async 
     assert.deepEqual([disk.private, disk.files.size], [true, 1]);
     const all = { ...REGION_DEFAULTS, ...secret, id, hidden: true };
     assert.deepEqual(gm.regions.all, [all]);
-    assert.equal(gm.features().find(f => f.properties.part === "label").properties.label, "Тайный культ\nATLAS.region.hidden");
+    assert.equal(gm.features().find(f => f.properties.part === "label").properties.label, "Тайный культ\nATLAS.label.hidden");
     assert.equal(await gm.regions.update(id, { label: "Тайный орден" }), true);
     assert.equal(gm.regions.get(id).label, "Тайный орден");
 
@@ -316,7 +300,7 @@ test("a region without its key is counted and never changed, and the key can be 
 
     // The scene moves to another world.
     newWorldFolder();
-    const { flags, scene, client } = world({ open: square }, clone(hiddenRegions)), { regions } = client();
+    const { flags, scene, client } = world({ open: square }, clone(hiddenRegions)), { regions, mapMarkers } = client();
     await settle();
     assert.equal(vault.state, "missing");
     assert.equal(vault.exportKey(), null);
@@ -333,7 +317,7 @@ test("a region without its key is counted and never changed, and the key can be 
     assert.deepEqual([scene.writes.length, disk.files.size, flags.hiddenRegions], [0, 0, hiddenRegions]);
     assert.equal(await regions.update("open", { label: "Still works" }), true);
 
-    game.modules.set("atlas-overlay", { mapMarkers: { regions } });
+    game.modules.set("atlas-overlay", { mapMarkers });
     try {
         for (const text of ["", "atlas-key", key.slice(0, -3), key.replace(/.=$/, end => end === "A=" ? "E=" : "A="), key.replace("key.", "key.x")]) assert.equal(await vault.importKey(text), false, text);
         assert.equal(regions.lockedCount, 1);
@@ -583,7 +567,7 @@ test("the GM drags a region by its label unless it is locked", async () => {
     regions.onMouseMove(at(30, 45), []);
     regions.onRelease();
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(Object.keys(scene.writes.at(-1).flags["atlas-overlay"].regions.a), ["lng", "lat"]);
+    assert.deepEqual(Object.keys(scene.writes.at(-1).regions.a), ["lng", "lat"]);
     assert.ok(Math.abs(flags.regions.a.lng - 30) < 1e-9 && Math.abs(flags.regions.a.lat - 45) < 1e-9);
     assert.deepEqual([flags.regions.a.label, flags.regions.a.radius], ["Renamed", 100]);
 });
@@ -593,11 +577,11 @@ test("a user can switch the regions off, and a new one brings them back", async 
     const visible = id => map.layers.get(id).layout.visibility === "visible", shown = () => regions.layerIDs.filter(visible).length;
     const { set } = game.settings;
     // Foundry reports the change of a setting. See registerSettings() in module.js.
-    game.settings.set = async (...args) => { await set(...args); mapMarkers.refreshRegionsShown(); };
+    game.settings.set = async (...args) => { await set(...args); mapMarkers.refreshShown(); };
     try {
         assert.equal(shown(), 3);
-        await mapMarkers.toggleRegions();
-        assert.equal(mapMarkers.regionsShown, false);
+        await regions.setShown(false);
+        assert.equal(regions.shown, false);
         assert.equal(shown(), 0);
         assert.ok(regions.previewLayerIDs.every(visible), "drawing stays visible");
         // Coming back from far out does not show them, and the choice survives a new map.

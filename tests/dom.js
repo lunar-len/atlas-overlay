@@ -7,7 +7,7 @@ const plain = text => text.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => entit
 export class TestElement extends EventTarget {
     constructor(tag) {
         super();
-        Object.assign(this, { tag, parentNode: null, childNodes: [], attributes: {}, dataset: {}, style: {}, className: "", type: "", hidden: false, disabled: false });
+        Object.assign(this, { tag, parentNode: null, childNodes: [], attributes: {}, dataset: {}, style: {}, className: "", type: "", hidden: false, disabled: false, ...tag === "input" && { checked: false } });
     }
 
     get children() { return this.childNodes.filter(node => node instanceof TestElement); }
