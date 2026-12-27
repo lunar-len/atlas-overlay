@@ -21,6 +21,12 @@ globalThis.CONST = { TOKEN_DISPLAY_MODES: { NONE: 0, HOVER: 30, ALWAYS: 50 } };
 Math.clamp ??= (x, min, max) => Math.max(min, Math.min(max, x));
 globalThis.requestAnimationFrame = () => 1;
 globalThis.cancelAnimationFrame = () => {};
+// A picture arrives a little later, or not at all if its address says "missing".
+globalThis.Image = class {
+    naturalWidth = 512;
+    naturalHeight = 512;
+    set src(url) { this.url = url; setImmediate(() => url.includes("missing") ? this.onerror() : this.onload()); }
+};
 const watchers = name => hooks.get(name) ?? hooks.set(name, []).get(name);
 globalThis.Hooks = {
     on: (name, fn) => { watchers(name).push(fn); return fn; }, once: (name, fn) => { once[name] ??= fn; },
@@ -135,7 +141,10 @@ export function open({ regions = {}, markers = [], paths = [], flags = { regions
     const map = {
         flights: [], getCanvas: () => canvas, dragPan: { enable() { this.off = false; }, disable() { this.off = true; } },
         getStyle: () => ({ layers: [] }), addLayer: layer => layers.set(layer.id, clone(layer)), getLayer: id => layers.get(id), removeLayer: id => layers.delete(id),
-        setLayoutProperty: (id, key, value) => { (layers.get(id).layout ??= {})[key] = value; }, setPaintProperty() {}, hasImage: () => true, remove() {},
+        setLayoutProperty: (id, key, value) => { (layers.get(id).layout ??= {})[key] = value; }, setPaintProperty() {}, remove() {},
+        // Like MapLibre: an image must be removed before another one takes its name.
+        images: new Map(), hasImage: id => map.images.has(id), removeImage: id => { map.images.delete(id); },
+        addImage(id, image) { if (this.hasImage(id)) throw Error(`An image named "${id}" already exists`); this.images.set(id, image); },
         removeSource: id => { delete sources[id]; }, addSource: (id, { data }) => { sources[id] = { data, setData(next) { this.data = next; } }; }, getSource: id => sources[id],
         project: ([lng, lat]) => ({ x: lng * 10, y: lat * 10 }),
         unproject: place => { const { x, y } = Array.isArray(place) ? new Point(...place) : place; return { lng: x / 10, lat: y / 10 }; },

@@ -80,7 +80,7 @@ Scene flags and world settings reach every connected client. Hiding something in
 - **Permissions.** Decide whether a note is visible before building its map features, not when it is clicked. Open journals through `openJournal()`.
 - **Untrusted text.** Pass names and labels through `escapeHtml()` and colors through `safeColor()` before inserting them into HTML. Tile data can come from third parties, so wiki links go through `articleUrl()`.
 - **Event order.** The order of `MapMarkers.markers` is the right-click priority. `Path` and `RegionTools` stay before `Custom`, which treats a click on empty space as "create a marker". `Region` is first, because the order is also the drawing order: later objects cover earlier ones.
-- **MapLibre.** Keep SDF and raster icons in separate symbol layers. Use `["zoom"]` only as the direct input of a top-level `interpolate` or `step`.
+- **MapLibre.** Load pictures with `loadPicture()`. `map.loadImage()` cannot read SVG, the default of Foundry for notes and tokens. Keep SDF and raster icons in separate symbol layers. Use `["zoom"]` only as the direct input of a top-level `interpolate` or `step`.
 - **Map sources.** Pass the session's `signal` to every request. A source that fails must leave no second map and no Foundry hooks behind. Take the style, fonts, sprites and tiles from the same map build.
 - **Text.** Put interface strings in `languages/en.json` under `ATLAS.*` and translate them in `languages/ru.json`. A test compares the keys.
 

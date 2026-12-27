@@ -26,6 +26,13 @@ export class TestElement extends EventTarget {
     get value() { return this.tag !== "select" ? this.text ?? "" : this.options.some(o => o.value === this.text) ? this.text : ""; }
     set value(text) { this.text = String(text); }
 
+    // A canvas remembers what was drawn on it last.
+    getContext() {
+        const context = { drawImage: (picture, x, y, width, height) => { this.picture = { url: picture.url, x, y, width, height, outlined: !!context.shadowBlur }; },
+            getImageData: (x, y, width, height) => ({ width, height, picture: this.picture }) };
+        return context;
+    }
+
     remove() {
         if (this.parentNode) this.parentNode.childNodes = this.parentNode.childNodes.filter(node => node !== this);
         this.parentNode = null;

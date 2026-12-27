@@ -89,6 +89,20 @@ export function wireScaleSliders(html) {
 // asks for them again, and with them for the current titles, icons and states.
 export const refreshControls = () => ui.controls.render({ reset: true });
 
+/**
+ * Load a picture through an <img>, which reads SVG too. loadImage() of MapLibre does
+ * not, and the default icons of notes and tokens in Foundry are SVG files.
+ */
+export function loadPicture(url) {
+    return new Promise((resolve, reject) => {
+        const picture = new Image();
+        picture.crossOrigin = "anonymous";
+        picture.onload = () => resolve(picture);
+        picture.onerror = () => reject(new Error(`Image load failed: ${url}`));
+        picture.src = url;
+    });
+}
+
 /** Escape a string for safe interpolation into HTML text or attribute values. */
 export function escapeHtml(s) {
     return String(s ?? "").replace(/[&<>"']/g, c => ({

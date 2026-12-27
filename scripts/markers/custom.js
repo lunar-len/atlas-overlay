@@ -1,5 +1,5 @@
 import { Marker, labelAround } from "./marker.js";
-import { canReadJournal, openJournal, journalFieldHtml, showContextMenu, scaleFieldHtml, wireScaleSliders, percentToScale, clampScaleValue, escapeHtml, changedFields, confirmDelete, safeColor } from "../utils.js";
+import { canReadJournal, openJournal, journalFieldHtml, showContextMenu, scaleFieldHtml, wireScaleSliders, percentToScale, clampScaleValue, escapeHtml, changedFields, confirmDelete, loadPicture, safeColor } from "../utils.js";
 import { canHide, hiddenIconHtml, hideButtonHtml, hideFieldHtml, keyButton, labelLines, lockedNoteHtml } from "../hiding.js";
 import { MODULE_ID } from "../constants.js";
 const DEFAULT_ICON_KEY = "custom-default-circle";
@@ -250,13 +250,7 @@ export class CustomMarker extends Marker {
      */
     async _fetchToImageData(iconPath, maxSize) {
         const url = this._resolveIconUrl(iconPath);
-        const img = await new Promise((resolve, reject) => {
-            const i = new Image();
-            i.crossOrigin = "anonymous";
-            i.onload = () => resolve(i);
-            i.onerror = () => reject(new Error(`Image load failed: ${url}`));
-            i.src = url;
-        });
+        const img = await loadPicture(url);
         const naturalW = img.naturalWidth || img.width;
         const naturalH = img.naturalHeight || img.height;
         if (!naturalW || !naturalH) throw new Error(`Image has zero dimensions: ${url}`);

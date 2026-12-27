@@ -1,7 +1,12 @@
 import { Marker, labelAround } from "./marker.js";
-import { showContextMenu, scaleFieldHtml, wireScaleSliders, percentToScale, clampScaleValue } from "../utils.js";
+import { loadPicture, showContextMenu, scaleFieldHtml, wireScaleSliders, percentToScale, clampScaleValue } from "../utils.js";
 
 import { MODULE_ID } from "../constants.js";
+
+// The SVG icons of Foundry are white shapes without a background. On the light land of
+// the map nobody would see them. Foundry itself puts something dark behind those of notes.
+const isSvg = url => /^data:image\/svg|\.svg($|[?#])/i.test(url);
+
 /**
  * Base class for Foundry document markers (tokens, notes).
  * Handles GeoJSON source/layer management, drag, hover, and image loading.
@@ -123,28 +128,23 @@ export class ItemMarker extends Marker {
     }
 
     async _createImage(data = {}) {
-        const { item, id } = data;
-        if (!id || !item) return;
-        const imageURL = this.getImageURL(item);
-        const imageID = this._imageID(id);
-        if (this.map.hasImage(imageID)) return;
-        const image = await this.map.loadImage(imageURL);
-        if (!this.mapMarkers || !this.ids.has(id)) return;
-        const normalized = await this._normalizeImage(image, 64 * this.getSize(id));
-        if (!this.mapMarkers || !this.ids.has(id)) return;
-        this.map.addImage(imageID, normalized);
+        if (data.id && !this.map.hasImage(this._imageID(data.id))) await this._updateImage(data);
     }
 
-    async _updateImage(data = {}) {
-        const { item, id } = data;
-        if (!id || !item) return;
-        const imageID = this._imageID(id);
-        const image = await this.map.loadImage(this.getImageURL(item));
-        if (!this.mapMarkers || !this.ids.has(id)) return;
-        const normalized = await this._normalizeImage(image, 64 * this.getSize(id));
-        if (!this.mapMarkers || !this.ids.has(id)) return;
-        if (this.map.hasImage(imageID)) this.map.removeImage(imageID);
-        this.map.addImage(imageID, normalized);
+    async _updateImage({ id, item } = {}) {
+        const url = item && this.getImageURL(item);
+        if (!id || !url) return;
+        try {
+            const picture = await loadPicture(url);
+            // The scene may be closed by now, or the document have another picture.
+            if (!this.mapMarkers || !this.ids.has(id) || this.getImageURL(item) !== url) return;
+            const imageID = this._imageID(id), image = this._drawSquare(picture, 64 * this.getSize(id), isSvg(url));
+            if (this.map.hasImage(imageID)) this.map.removeImage(imageID);
+            this.map.addImage(imageID, image);
+        } catch (error) {
+            // The name stays on the map without the icon.
+            console.warn(`[${MODULE_ID}] Failed to load the icon of a ${this.type}: ${url}`, error);
+        }
     }
 
     _createFeature(data = {}) {
@@ -259,12 +259,15 @@ export class ItemMarker extends Marker {
         const item = data.item ?? this.getItem(data.id);
         return item?.testUserPermission(game.user, permission);
     }
-    async _normalizeImage(image, size = 64) {
-        if (image.data.width === size && image.data.height === size) return image.data;
+    /** `outlined` puts a dark edge around the shape, as thin as that of the names. */
+    _drawSquare(picture, size, outlined = false) {
         const canvas = document.createElement("canvas");
-        canvas.width = size; canvas.height = size;
-        canvas.getContext("2d").drawImage(image.data, 0, 0, size, size);
-        return createImageBitmap(canvas);
+        canvas.width = canvas.height = size;
+        const context = canvas.getContext("2d"), edge = outlined ? canvas.width / 16 : 0;
+        if (outlined) Object.assign(context, { shadowColor: "#000000", shadowBlur: edge });
+        // One shadow is too faint to see on the map.
+        for (let i = outlined ? 3 : 1; i; i--) context.drawImage(picture, edge, edge, canvas.width - 2 * edge, canvas.height - 2 * edge);
+        return context.getImageData(0, 0, canvas.width, canvas.height);
     }
 
     // ── Events ────────────────────────────────────────────────────────
