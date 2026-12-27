@@ -35,7 +35,7 @@ PathfinderWiki instead, or supply their own file.
 - **Hide from players** — regions, markers and paths can be
   [hidden](#hidden-regions-markers-and-paths). Players receive only encrypted data.
 - **What to Show on My Screen** — every user, players too, can switch off
-  [regions, markers, paths, tokens or notes](#what-to-show-on-my-screen) for themselves.
+  [regions, markers or paths](#what-to-show-on-my-screen) for themselves.
 - **Pings** — long-press the globe (500 ms) to ping for the entire table;
   Alt = alert ping, Shift = pull camera (GM).
 - **Manager dialogs** — list, pan to, edit, or delete every marker / path / region
@@ -309,11 +309,11 @@ token for players while it is hidden on the scene, or a note they may not see.
 
 ### What to Show on My Screen
 
-The last button of the toolbar opens a window with a switch for regions, markers,
-paths, tokens and notes. It changes only your own screen and stays as you left it in
-this browser, for all scenes and worlds of this Foundry. It never shows players what the
-GM has hidden. Creating an object, or finding one with the crosshairs button in a list,
-switches its kind on again.
+The last button of the toolbar opens a window with a switch for regions, markers and
+paths. It changes only your own screen and stays as you left it in this browser, for all
+scenes and worlds of this Foundry. It never shows players what the GM has hidden.
+Creating an object, or finding one with the crosshairs button in a list, switches its
+kind on again.
 
 ---
 

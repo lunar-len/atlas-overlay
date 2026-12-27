@@ -46,9 +46,9 @@ export class Marker {
     get sceneLayerIDs() { return this.layerIDs; }
 
     // ── Kind of object ────────────────────────────────────────────────
-    /** A key of SHOWN and, for objects that Atlas saves itself, of STORED. */
+    /** A key of SHOWN and STORED. Null for tokens, notes and everything else that Atlas does not save. */
     get kind() { return null; }
-    /** Reads and saves the objects. Null for a kind that Atlas does not save. */
+    /** Reads and saves the objects. Null without a kind. */
     get store() { return this._store ??= this.kind in STORED ? new RecordStore(this, this.kind) : null; }
     /** How many hidden objects of this scene the GM cannot read, because the key is missing. */
     get lockedCount() { return this.store?.lockedCount ?? 0; }

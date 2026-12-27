@@ -452,7 +452,9 @@ test("a long press on the name of a hidden path is no ping", t => {
 });
 
 // ── On the user's own screen ─────────────────────────────────────────
-const LAYERS = { regions: "region-", markers: "custom-", paths: "path-", tokens: "token-", notes: "note-" };
+const LAYERS = { regions: "region-", markers: "custom-", paths: "path-" };
+// Tokens and notes belong to the scene and have no switch.
+const mirrored = page => ["token-", "note-"].map(start => page.visible(start));
 const token = more => ({ id: "t", name: "Guard", x: 0, y: 0, texture: {}, displayName: CONST.TOKEN_DISPLAY_MODES.ALWAYS, ...more });
 const pin = more => ({ id: "n", label: "Camp", x: 0, y: 0, texture: {}, entry: null, ...more });
 
@@ -460,7 +462,8 @@ test("everyone chooses by kind what to see, on their own screen only", async () 
     assert.deepEqual(Object.keys(LAYERS), Object.keys(SHOWN));
     for (const isGM of [true, false]) {
         const page = open({ isGM }), before = JSON.stringify(page.flags);
-        const all = Object.fromEntries(Object.entries(LAYERS).map(([kind, start]) => [kind, page.visible(start)]));
+        const all = Object.fromEntries(Object.entries(LAYERS).map(([kind, start]) => [kind, page.visible(start)])), scene = mirrored(page);
+        assert.ok(scene.every(layers => layers.length));
         assert.equal(tools.visibility.active, false);
         page.tool("visibility");
         const window = await page.window("visibility"), box = kind => window.element.querySelector(`[name="${kind}"]`);
@@ -474,6 +477,7 @@ test("everyone chooses by kind what to see, on their own screen only", async () 
             // What is being drawn stays on the map.
             assert.deepEqual(page.visible(start).filter(id => !id.includes("preview")), [], kind);
             for (const other of Object.keys(LAYERS)) if (other !== kind) assert.deepEqual(page.visible(LAYERS[other]), all[other], `${kind} ${other}`);
+            assert.deepEqual(mirrored(page), scene, kind);
             assert.equal(tools.visibility.active, true, "lit while something is off");
             window.type(kind, true);
             assert.deepEqual(page.visible(start), all[kind]);
@@ -488,19 +492,41 @@ test("everyone chooses by kind what to see, on their own screen only", async () 
 });
 
 test("what is switched off stays off on the next map and when zoomed out and back", async () => {
-    const page = open();
-    settings.showMarkers = settings.showTokens = false;
+    // The line that is being drawn stays on the map.
+    const page = open(), off = () => [...page.visible("custom-"), ...page.visible("path-")].filter(id => id !== "path-preview-layer");
+    assert.ok(off().length);
+    settings.showMarkers = settings.showPaths = false;
     page.mm.isFar = true;
     page.mm._applyVisibility();
     page.mm.isFar = false;
     page.mm._applyVisibility();
-    assert.deepEqual([page.visible("custom-"), page.visible("token-")], [[], []]);
-    assert.ok(page.visible("path-").length && page.visible("note-").length);
+    assert.deepEqual(off(), []);
+    assert.ok(page.visible("region-").length && mirrored(page).every(layers => layers.length));
     // The choice is kept in the browser. A new map starts with it.
     const { set } = game.settings, { MapMarkers } = await import("../scripts/markers-on-globe.js");
     const next = new MapMarkers(page.map, page.scene, "globe", null, { is2D: true });
-    try { assert.deepEqual([page.visible("custom-"), page.visible("token-")], [[], []]); } finally { next.destroy(); }
+    try { assert.deepEqual(off(), []); } finally { next.destroy(); }
     assert.equal(game.settings.set, set);
+});
+
+test("tokens and notes that a test build of 0.4.0 has switched off are back", async () => {
+    // That build had switches for them, and the browser still remembers the choice.
+    const page = open({ tokens: [token()], notes: [pin()] }), { get } = game.settings, asked = new Set(), all = mirrored(page);
+    Object.assign(settings, { showTokens: false, showNotes: false });
+    game.settings.get = (id, key) => { asked.add(key); return get(id, key); };
+    try {
+        page.mm.refreshShown();
+        assert.deepEqual(mirrored(page), all);
+        assert.ok(all.every(layers => layers.length));
+        ui.controls.render({ reset: true });
+        assert.equal(tools.visibility.active, false, "the button is not lit for something that no switch can bring back");
+        // Foundry throws an error for a setting that is not registered.
+        assert.deepEqual([...asked].filter(key => key.startsWith("show")).sort(), Object.values(SHOWN).sort());
+    } finally {
+        game.settings.get = get;
+        delete settings.showTokens;
+        delete settings.showNotes;
+    }
 });
 
 test("a new object and the way to one bring back its kind", async () => {

@@ -65,7 +65,7 @@ Existing scenes must keep working. Ask the maintainer before changing a shape be
 | Hidden client setting | `browserKeys` | Object: world id to keys that could not be saved in the world folder |
 | Token and Note flags | `iconScale`, `labelScale` | Multiplier from 0.01 to 2 |
 | World settings | `mapSource`, `mapProxy`, `mapLocalFile`, `wikiAccess`, `pathStyle`, `distanceUnits` | See `scripts/module.js` |
-| Hidden client settings | `showRegions`, `showMarkers`, `showPaths`, `showTokens`, `showNotes` | Boolean. Whether this user sees that kind |
+| Hidden client settings | `showRegions`, `showMarkers`, `showPaths` | Boolean. Whether this user sees that kind. Test builds of 0.4.0 also had `showTokens` and `showNotes`, and browsers may still have them switched off: do not use these names again |
 | Hidden world setting | `mapTilesUrl` | Map path from 0.2.x. Read-only, supplies the defaults for the new settings. The old bundled path is replaced by `auto`, which stands for the best installed map (`MAPS` in `scripts/tiles/providers.js`) |
 
 Scene flags and world settings reach every connected client. Hiding something in the interface does not keep it secret from players. Foundry checks no read permission: journals without access, locked compendiums and the settings of the GM arrive in every browser too. Secret data goes through `vault` in `scripts/secrets.js`. Never write it in the open, not even for a moment or as a fallback when the key fails.

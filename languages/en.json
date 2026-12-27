@@ -164,9 +164,7 @@
     "ATLAS.dialog.visibility.regions": "Regions",
     "ATLAS.dialog.visibility.markers": "Markers",
     "ATLAS.dialog.visibility.paths": "Paths",
-    "ATLAS.dialog.visibility.tokens": "Tokens",
-    "ATLAS.dialog.visibility.notes": "Map notes",
-    "ATLAS.dialog.visibility.gmHint": "To hide something from players, use “Hide from players” in its editor or in the list. For tokens, use Foundry’s own visibility button.",
+    "ATLAS.dialog.visibility.gmHint": "To hide something from players, use “Hide from players” in its editor or in the list.",
 
     "ATLAS.dialog.key.title": "Key of Hidden Objects",
     "ATLAS.dialog.key.intro": "Regions, markers and paths that you hide from players are encrypted with a key that players do not receive. If you copy a scene to another world, copy the key here and add it there.",

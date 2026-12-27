@@ -4,7 +4,6 @@ import { canReadJournal, openJournal } from "../utils.js";
 import { MODULE_ID } from "../constants.js";
 export class NoteMarker extends ItemMarker {
     get type() { return "note"; }
-    get kind() { return "notes"; }
     get sceneItems() { return new Set(this.scene.notes.map(n => n.id)); }
 
     getItem(id) { return this.scene.notes.get(id); }

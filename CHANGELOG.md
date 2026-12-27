@@ -11,7 +11,7 @@ All notable changes to Atlas Overlay are documented here.
   click in the lists. The scene then contains only encrypted data, and the key stays in
   the folder of the world. See **Hidden regions, markers and paths** in the README.
 - New button **What to Show on My Screen**: every user, players too, can switch off
-  regions, markers, paths, tokens or notes for themselves.
+  regions, markers or paths for themselves.
 - A finished path opens a window with its name, colors and **Hide from players**. It is
   saved when you press **Create**.
 - Players no longer see pins without a journal that the GM placed. Foundry does not show

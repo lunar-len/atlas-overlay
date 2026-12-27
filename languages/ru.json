@@ -164,9 +164,7 @@
     "ATLAS.dialog.visibility.regions": "Регионы",
     "ATLAS.dialog.visibility.markers": "Маркеры",
     "ATLAS.dialog.visibility.paths": "Маршруты",
-    "ATLAS.dialog.visibility.tokens": "Токены",
-    "ATLAS.dialog.visibility.notes": "Заметки на карте",
-    "ATLAS.dialog.visibility.gmHint": "Чтобы скрыть что-то от игроков, включи «Скрыть от игроков» в редакторе или в списке. Для токенов есть своя кнопка видимости в Foundry.",
+    "ATLAS.dialog.visibility.gmHint": "Чтобы скрыть что-то от игроков, включи «Скрыть от игроков» в редакторе или в списке.",
 
     "ATLAS.dialog.key.title": "Ключ скрытых объектов",
     "ATLAS.dialog.key.intro": "Регионы, маркеры и маршруты, которые ты скрываешь от игроков, зашифрованы ключом, который игрокам не приходит. Если переносишь сцену в другой мир, скопируй ключ здесь и добавь его там.",
